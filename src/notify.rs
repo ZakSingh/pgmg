@@ -102,6 +102,11 @@ pub struct ApplyInitiatedNotification {
     pub severity_counts: SeverityCounts,
     /// Total number of planned operations (migrations included).
     pub changes: usize,
+    /// Fingerprint of the schema this apply is bringing the database to (see
+    /// [`crate::fingerprint`]). A listener built from the same files can tell
+    /// the apply is its own. Absent in payloads from older pgmg versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 impl ApplyInitiatedNotification {
@@ -160,6 +165,10 @@ pub struct ApplyFailedNotification {
     pub changes: usize,
     /// The error that aborted the apply, truncated to fit the NOTIFY payload.
     pub error: String,
+    /// The fingerprint the failed apply was aiming for, as announced on
+    /// `pgmg.apply_initiated`. The database is not at it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 impl ApplyFailedNotification {
@@ -217,6 +226,10 @@ pub struct ApplySucceededNotification {
     pub objects_created: usize,
     pub objects_updated: usize,
     pub objects_deleted: usize,
+    /// Fingerprint of the schema the database is at now that the apply has
+    /// committed. Absent in payloads from older pgmg versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 impl ApplySucceededNotification {
@@ -350,6 +363,7 @@ mod tests {
             objects_created: 0,
             objects_updated: 0,
             objects_deleted: 0,
+            fingerprint: None,
         };
         assert!(empty.is_empty());
 
@@ -360,6 +374,7 @@ mod tests {
             objects_created: 1,
             objects_updated: 0,
             objects_deleted: 0,
+            fingerprint: None,
         };
         assert!(!changed.is_empty());
     }
@@ -373,6 +388,7 @@ mod tests {
             objects_created: 3,
             objects_updated: 1,
             objects_deleted: 0,
+            fingerprint: None,
         };
 
         let json = notification.to_json().unwrap();
@@ -409,6 +425,7 @@ mod tests {
             severity_counts: SeverityCounts { safe: 0, transient: 0, breaking: 1 },
             changes: 1,
             error: "Migration failed".to_string(),
+            fingerprint: None,
         };
 
         let json = notification.to_json().unwrap();
@@ -426,6 +443,7 @@ mod tests {
             severity: Severity::Breaking,
             severity_counts: SeverityCounts { safe: 2, transient: 1, breaking: 1 },
             changes: 4,
+            fingerprint: None,
         };
 
         let json = notification.to_json().unwrap();
@@ -435,5 +453,29 @@ mod tests {
 
         let roundtrip: ApplyInitiatedNotification = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, notification);
+    }
+
+    #[test]
+    fn test_fingerprint_in_payloads() {
+        let notification = ApplySucceededNotification {
+            severity: Severity::Safe,
+            severity_counts: SeverityCounts { safe: 1, transient: 0, breaking: 0 },
+            migrations_applied: 1,
+            objects_created: 0,
+            objects_updated: 0,
+            objects_deleted: 0,
+            fingerprint: Some("abc123".to_string()),
+        };
+        let json = notification.to_json().unwrap();
+        assert!(json.contains(r#""fingerprint":"abc123""#));
+        let roundtrip: ApplySucceededNotification = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, notification);
+
+        // A payload from a pgmg that predates fingerprints still parses.
+        let old: ApplyInitiatedNotification = serde_json::from_str(
+            r#"{"severity":"breaking","severity_counts":{"safe":0,"transient":0,"breaking":1},"changes":1}"#,
+        ).unwrap();
+        assert_eq!(old.fingerprint, None);
+        assert!(!old.to_json().unwrap().contains("fingerprint"));
     }
 }

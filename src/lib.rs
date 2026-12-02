@@ -10,6 +10,7 @@ pub mod db;
 pub mod commands;
 pub mod config;
 pub mod error;
+pub mod fingerprint;
 pub mod logging;
 pub mod notify;
 pub mod plpgsql_check;

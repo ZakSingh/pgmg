@@ -102,6 +102,19 @@ impl<'a> StateManager<'a> {
             &[],
         ).await?;
 
+        // The fingerprint of the files the last successful apply brought the
+        // database to (see crate::fingerprint). At most one row.
+        self.client.execute(
+            r#"
+            CREATE TABLE IF NOT EXISTS pgmg.pgmg_fingerprint (
+                singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+                fingerprint TEXT NOT NULL,
+                updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+            )
+            "#,
+            &[],
+        ).await?;
+
         // Index on migrations applied_at for chronological queries
         self.client.execute(
             r#"

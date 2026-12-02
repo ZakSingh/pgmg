@@ -9,6 +9,15 @@ pub async fn scan_sql_files(
     directory: &Path,
     builtin_catalog: &BuiltinCatalog,
 ) -> Result<Vec<SqlObject>, Box<dyn std::error::Error>> {
+    scan_sql_files_sync(directory, builtin_catalog)
+}
+
+/// [`scan_sql_files`] for callers without an async runtime (a build script
+/// computing a fingerprint). The scan itself never awaits.
+pub fn scan_sql_files_sync(
+    directory: &Path,
+    builtin_catalog: &BuiltinCatalog,
+) -> Result<Vec<SqlObject>, Box<dyn std::error::Error>> {
     let mut sql_objects = Vec::new();
     
     scan_directory_recursive(directory, &mut sql_objects, builtin_catalog, directory)?;
@@ -176,6 +185,13 @@ fn create_sql_preview(sql: &str) -> String {
 
 /// Scan migrations directory for migration files
 pub async fn scan_migrations(
+    migrations_dir: &Path,
+) -> Result<Vec<MigrationFile>, Box<dyn std::error::Error>> {
+    scan_migrations_sync(migrations_dir)
+}
+
+/// [`scan_migrations`] for callers without an async runtime.
+pub fn scan_migrations_sync(
     migrations_dir: &Path,
 ) -> Result<Vec<MigrationFile>, Box<dyn std::error::Error>> {
     let mut migrations = Vec::new();

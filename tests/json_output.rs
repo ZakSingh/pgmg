@@ -52,6 +52,7 @@ fn sample_plan_result(relation_order: &[&str]) -> PlanResult {
         recheck_objects: vec![],
         severity: Severity::Breaking,
         severity_counts: SeverityCounts { safe: 2, transient: 0, breaking: 1 },
+        fingerprint: "f00d".to_string(),
     }
 }
 

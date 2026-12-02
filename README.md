@@ -212,6 +212,34 @@ CREATE TABLE pgmg_state (
 );
 ```
 
+### Schema fingerprint
+
+The fingerprint is one value naming the schema a set of files describes: a
+hash of the migration names and of every managed object's type, name and DDL
+hash. Two checkouts share a fingerprint exactly when applying one after the
+other would leave nothing to do. It is computed from the files alone:
+
+```bash
+pgmg fingerprint                # prints the fingerprint of the files
+pgmg fingerprint --check        # also exits 1 unless the database is at it
+```
+
+`pgmg apply` records the fingerprint of the files it applied in
+`pgmg.pgmg_fingerprint`, in the same transaction as the changes, so a reader
+sees the new fingerprint exactly when it sees the new schema. A client built
+from the same files can embed its fingerprint (`pgmg::fingerprint::from_dirs`
+in a build script, or the CLI) and compare it with the recorded one
+(`pgmg::fingerprint::stored`, or `SELECT fingerprint FROM
+pgmg.pgmg_fingerprint`) to answer "is this database at the schema I was built
+for?" without having been connected when the apply ran. That is what lets a
+new version of a service start before its schema is applied and wait for it,
+and lets it recognise an apply as its own. The apply lifecycle events carry
+the fingerprint too; see [docs/severity.md](docs/severity.md).
+
+There is no recorded fingerprint before the first apply by a pgmg that has
+this feature, and none while an apply outside a transaction (a fresh build,
+`--test-mode`) is running or after one failed part-way.
+
 ### How It Works
 
 1. **Dependency Analysis**

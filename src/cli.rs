@@ -204,6 +204,28 @@ pub enum Commands {
         errors_only: bool,
     },
     
+    /// Print the fingerprint of the schema the files describe
+    ///
+    /// Reads only the files. With --check, also reads the fingerprint the last
+    /// apply recorded in the database and exits 1 unless the two match.
+    Fingerprint {
+        /// Directory containing sequential migration files
+        #[arg(long)]
+        migrations_dir: Option<PathBuf>,
+
+        /// Directory containing declarative SQL objects (views, functions, types)
+        #[arg(long)]
+        code_dir: Option<PathBuf>,
+
+        /// PostgreSQL connection string (only used with --check)
+        #[arg(long)]
+        connection_string: Option<String>,
+
+        /// Compare with the fingerprint recorded in the database
+        #[arg(long)]
+        check: bool,
+    },
+
     /// Run a SQL file with full output (including NOTICE messages)
     Run {
         /// Path to the SQL file to execute

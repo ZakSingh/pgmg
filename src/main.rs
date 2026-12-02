@@ -363,6 +363,49 @@ async fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         
+        Commands::Fingerprint { migrations_dir, code_dir, connection_string, check } => {
+            let merged_config = PgmgConfig::merge_with_cli(
+                config_file,
+                migrations_dir,
+                code_dir,
+                connection_string,
+                None,
+            );
+            let fingerprint = pgmg::fingerprint::from_dirs(
+                merged_config.migrations_dir.as_deref(),
+                merged_config.code_dir.as_deref(),
+            ).map_err(|e| PgmgError::Configuration(format!("Could not read the schema files: {}", e)))?;
+            // The bare value on stdout, for scripts and build steps.
+            println!("{}", fingerprint);
+
+            if check {
+                let conn_str = merged_config.connection_string.clone()
+                    .or_else(|| std::env::var("DATABASE_URL").ok())
+                    .ok_or_else(|| PgmgError::Configuration(
+                        "No connection string provided. Use --connection-string, DATABASE_URL env var, or pgmg.toml".to_string()
+                    ))?;
+                let (client, connection) = pgmg::connect_with_url(&conn_str).await
+                    .map_err(|e| PgmgError::Configuration(format!("Could not connect: {}", e)))?;
+                connection.spawn();
+                let stored = pgmg::fingerprint::stored(&client).await
+                    .map_err(|e| PgmgError::Configuration(format!("Could not read the recorded fingerprint: {}", e)))?;
+                match stored {
+                    Some(stored) if stored == fingerprint => {
+                        eprintln!("The database is at this fingerprint.");
+                    }
+                    Some(stored) => {
+                        eprintln!("The database is at a different fingerprint: {}", stored);
+                        std::process::exit(1);
+                    }
+                    None => {
+                        eprintln!("The database has no recorded fingerprint.");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            Ok(())
+        }
+
         Commands::Run { file, connection_string } => {
             logging::output::header("Running SQL File");
             
