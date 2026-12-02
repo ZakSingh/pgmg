@@ -29,6 +29,7 @@ fn files_fingerprint(env: &TestEnvironment) -> String {
 async fn apply_records_the_fingerprint_of_the_files_it_applied() -> Result<(), Box<dyn std::error::Error>> {
     let env = TestEnvironment::new().await?;
     assert_eq!(fingerprint::stored(&env.client).await?, None, "nothing applied yet");
+    assert!(!fingerprint::was_recorded(&env.client, "anything").await?);
 
     // First apply: a fresh build, which runs outside a transaction.
     env.write_migration("001_items", "create table items (id int primary key, name text);").await?;
@@ -50,10 +51,16 @@ async fn apply_records_the_fingerprint_of_the_files_it_applied() -> Result<(), B
     )
     .await?;
     assert_eq!(plan.fingerprint, second);
-    assert_eq!(fingerprint::stored(&env.client).await?, Some(first), "planning records nothing");
+    assert_eq!(fingerprint::stored(&env.client).await?, Some(first.clone()), "planning records nothing");
 
     assert!(apply_migrations(&config(&env)).await?.errors.is_empty());
     assert_eq!(fingerprint::stored(&env.client).await?, Some(second.clone()));
+
+    // Both are remembered: a client still at the first can tell it is behind
+    // the database, and one built from files not applied yet that it is ahead.
+    assert!(fingerprint::was_recorded(&env.client, &first).await?);
+    assert!(fingerprint::was_recorded(&env.client, &second).await?);
+    assert!(!fingerprint::was_recorded(&env.client, "not-applied-yet").await?);
 
     // An apply with nothing to do leaves it alone.
     assert!(apply_migrations(&config(&env)).await?.errors.is_empty());
@@ -79,6 +86,10 @@ async fn a_failed_apply_keeps_the_previous_fingerprint() -> Result<(), Box<dyn s
         fingerprint::stored(&env.client).await?,
         Some(before),
         "the rolled-back apply must not move the fingerprint"
+    );
+    assert!(
+        !fingerprint::was_recorded(&env.client, &files_fingerprint(&env)).await?,
+        "nor record the one it was aiming for"
     );
     Ok(())
 }

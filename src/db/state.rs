@@ -115,6 +115,19 @@ impl<'a> StateManager<'a> {
             &[],
         ).await?;
 
+        // Every fingerprint the database has been at, so a client whose own
+        // fingerprint differs from the current one can tell whether it is
+        // behind the database (recorded here) or ahead of it (never recorded).
+        self.client.execute(
+            r#"
+            CREATE TABLE IF NOT EXISTS pgmg.pgmg_fingerprint_log (
+                fingerprint TEXT PRIMARY KEY,
+                first_recorded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+            )
+            "#,
+            &[],
+        ).await?;
+
         // Index on migrations applied_at for chronological queries
         self.client.execute(
             r#"

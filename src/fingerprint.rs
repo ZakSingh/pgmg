@@ -16,7 +16,10 @@
 //! fingerprint` in its build) and compares it with [`stored`] at run time: a
 //! process started ahead of its schema waits until they match, and one that
 //! has been left behind by a later apply can tell without having been
-//! connected to hear the apply's NOTIFY.
+//! connected to hear the apply's NOTIFY. Every fingerprint the database has
+//! been at is kept in `pgmg.pgmg_fingerprint_log`, so a client that does not
+//! match can tell being behind the database from being ahead of it
+//! ([`was_recorded`]).
 
 use std::path::Path;
 
@@ -121,7 +124,38 @@ pub(crate) async fn store<C: GenericClient>(client: &C, fingerprint: &str) -> Re
             &[&fingerprint],
         )
         .await?;
+    client
+        .execute(
+            "INSERT INTO pgmg.pgmg_fingerprint_log (fingerprint) VALUES ($1) ON CONFLICT DO NOTHING",
+            &[&fingerprint],
+        )
+        .await?;
     Ok(())
+}
+
+/// Whether the database has ever been at `fingerprint`, now or before.
+///
+/// This is what tells a client whose fingerprint differs from [`stored`] which
+/// side of the database it is on. One that was recorded is behind: a later
+/// apply moved the schema on (an old version still running, or restarted by a
+/// rollback). One that was never recorded is ahead: its schema has not been
+/// applied yet, and waiting for it makes sense. A schema that returns to an
+/// earlier fingerprint (a revert) reads as behind until its apply lands.
+pub async fn was_recorded<C: GenericClient>(client: &C, fingerprint: &str) -> Result<bool, tokio_postgres::Error> {
+    let exists: bool = client
+        .query_one("SELECT to_regclass('pgmg.pgmg_fingerprint_log') IS NOT NULL", &[])
+        .await?
+        .get(0);
+    if !exists {
+        return Ok(false);
+    }
+    let row = client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM pgmg.pgmg_fingerprint_log WHERE fingerprint = $1)",
+            &[&fingerprint],
+        )
+        .await?;
+    Ok(row.get(0))
 }
 
 /// Forget the recorded fingerprint: the database is about to be changed

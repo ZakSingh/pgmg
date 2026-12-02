@@ -236,6 +236,13 @@ new version of a service start before its schema is applied and wait for it,
 and lets it recognise an apply as its own. The apply lifecycle events carry
 the fingerprint too; see [docs/severity.md](docs/severity.md).
 
+Every fingerprint the database has been at is kept in
+`pgmg.pgmg_fingerprint_log`. A client whose fingerprint differs from the
+current one uses it (`pgmg::fingerprint::was_recorded`) to tell which side it
+is on: recorded means it is behind the database (an old version, or one
+restarted by a rollback); never recorded means it is ahead, and its schema is
+still to come.
+
 There is no recorded fingerprint before the first apply by a pgmg that has
 this feature, and none while an apply outside a transaction (a fresh build,
 `--test-mode`) is running or after one failed part-way.
