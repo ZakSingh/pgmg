@@ -207,13 +207,8 @@ plan's severity rollup, so a listener can react ahead of the change (pause
 traffic or drain in-flight work when a `breaking` apply is starting):
 
 ```json
-{ "severity": "breaking", "severity_counts": { "safe": 0, "transient": 1, "breaking": 1 }, "changes": 2, "fingerprint": "9f2c…" }
+{ "severity": "breaking", "severity_counts": { "safe": 0, "transient": 1, "breaking": 1 }, "changes": 2 }
 ```
-
-`fingerprint` is the [schema fingerprint](../README.md#schema-fingerprint) the
-apply is bringing the database to. A listener built from the same files as the
-apply carries the same value, so it can tell an apply that is its own (the
-schema it is waiting for) from one that leaves it behind.
 
 **`pgmg.apply_succeeded`** — sent inside the apply transaction, so it arrives
 only once the changes have committed. This is the signal to reset statement
@@ -222,20 +217,12 @@ counts, so a listener that missed `apply_initiated` (NOTIFY is not queued for
 disconnected sessions) can still tell that a `breaking` apply just committed:
 
 ```json
-{ "severity": "breaking", "severity_counts": { "safe": 0, "transient": 1, "breaking": 1 }, "migrations_applied": 1, "objects_created": 0, "objects_updated": 2, "objects_deleted": 0, "fingerprint": "9f2c…" }
+{ "severity": "breaking", "severity_counts": { "safe": 0, "transient": 1, "breaking": 1 }, "migrations_applied": 1, "objects_created": 0, "objects_updated": 2, "objects_deleted": 0 }
 ```
-
-`fingerprint` is the one the database is at now, the same value the apply just
-recorded in `pgmg.pgmg_fingerprint`. Because nothing is emitted when there is
-nothing to apply, a client waiting for its schema should also read that table
-(at start-up, and on a timer while it waits) rather than rely on this event
-alone: an apply that only records a new fingerprint, such as one after an
-applied migration's file was removed, sends no event.
 
 **`pgmg.apply_failed`** — sent when an announced apply errors before
 committing. The payload mirrors `apply_initiated` (so the two correlate) plus
-the error that stopped it, truncated to fit the NOTIFY payload, and the
-fingerprint the apply was aiming for (the database is not at it):
+the error that stopped it, truncated to fit the NOTIFY payload:
 
 ```json
 { "severity": "breaking", "severity_counts": { "safe": 0, "transient": 0, "breaking": 1 }, "changes": 1, "error": "Failed migration ..." }

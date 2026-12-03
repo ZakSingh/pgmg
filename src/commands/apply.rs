@@ -256,10 +256,6 @@ async fn execute_apply_internal(
 
     if plan_result.changes.is_empty() && plan_result.new_migrations.is_empty() {
         info!("No changes to apply. Database is up to date.");
-        // The files can still differ from the ones last applied in ways that
-        // need no change (a migration file removed, a database first applied
-        // to by a pgmg without fingerprints), so record what it is at now.
-        crate::fingerprint::store(client, &plan_result.fingerprint).await?;
         return Ok(apply_result);
     }
 
@@ -362,23 +358,15 @@ async fn apply_planned_changes(
         execute_all_changes(&transaction, apply_result, plan_result,
                            migrations_dir, code_dir, config, test_mode,
                            &pre_committed_enum_stmts).await?;
-        // Recorded with the changes it describes: a reader sees the new
-        // fingerprint exactly when it sees the new schema.
-        crate::fingerprint::store(&transaction, &plan_result.fingerprint).await?;
         // Emit the schema-changed NOTIFY inside the transaction so it is delivered
         // atomically on commit (and discarded if the commit below were to fail).
         emit_apply_succeeded_if_changed(&transaction, apply_result, plan_result).await;
         transaction.commit().await?;
         print_apply_success_message(apply_result, test_mode);
     } else {
-        // Without a transaction the database passes through states that match
-        // no set of files, and a failure leaves it in one: no fingerprint
-        // until every change has landed.
-        crate::fingerprint::clear(client).await?;
         execute_all_changes(client, apply_result, plan_result,
                            migrations_dir, code_dir, config, test_mode,
                            &pre_committed_enum_stmts).await?;
-        crate::fingerprint::store(client, &plan_result.fingerprint).await?;
         // Auto-commit mode: changes are already committed, so emit immediately.
         emit_apply_succeeded_if_changed(client, apply_result, plan_result).await;
         print_apply_success_message(apply_result, test_mode);
@@ -398,7 +386,6 @@ async fn emit_apply_initiated<C: GenericClient>(client: &C, plan_result: &PlanRe
         severity: plan_result.severity,
         severity_counts: plan_result.severity_counts,
         changes: plan_result.changes.len(),
-        fingerprint: Some(plan_result.fingerprint.clone()),
     };
     if let Err(e) = emit_apply_initiated_notification(client, &notification).await {
         warn!(error = %e, "Failed to emit pgmg.apply_initiated NOTIFY event");
@@ -430,7 +417,6 @@ async fn emit_apply_failed<C: GenericClient>(
         severity_counts: plan_result.severity_counts,
         changes: plan_result.changes.len(),
         error: truncated,
-        fingerprint: Some(plan_result.fingerprint.clone()),
     };
     if let Err(e) = emit_apply_failed_notification(client, &notification).await {
         warn!(error = %e, "Failed to emit pgmg.apply_failed NOTIFY event");
@@ -453,7 +439,6 @@ async fn emit_apply_succeeded_if_changed<C: GenericClient>(
         objects_created: apply_result.objects_created.len(),
         objects_updated: apply_result.objects_updated.len(),
         objects_deleted: apply_result.objects_deleted.len(),
-        fingerprint: Some(plan_result.fingerprint.clone()),
     };
 
     // Nothing changed — don't ask clients to invalidate caches needlessly.

@@ -27,9 +27,6 @@ pub struct PlanResult {
     /// Worst client-compatibility impact across all changes (Safe when empty).
     pub severity: Severity,
     pub severity_counts: SeverityCounts,
-    /// Fingerprint of the schema the files describe: what the database is at
-    /// once this plan has been applied (see [`crate::fingerprint`]).
-    pub fingerprint: String,
 }
 
 /// The petgraph-backed graph can't derive Serialize; emit just the summary
@@ -130,7 +127,6 @@ pub async fn execute_plan(
         recheck_objects: Vec::new(),
         severity: Severity::Safe,
         severity_counts: SeverityCounts::default(),
-        fingerprint: String::new(),
     };
 
     // Severities worked out while planning, so the final classification pass
@@ -576,15 +572,6 @@ pub async fn execute_plan(
     // Final step: classify the client-compatibility severity of every change.
     // Never fails; anything unclassifiable degrades to Breaking with a warning.
     classify_changes(&client, &mut plan_result, &classified_edits).await;
-
-    let migration_files = match &migrations_dir {
-        Some(dir) => scan_migrations(dir).await?,
-        None => Vec::new(),
-    };
-    plan_result.fingerprint = crate::fingerprint::of(
-        migration_files.iter().map(|m| m.name.as_str()),
-        &plan_result.file_objects,
-    );
 
     Ok(plan_result)
 }
