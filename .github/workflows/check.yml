@@ -46,7 +46,7 @@ jobs:
           fi
 
       - name: Notification wire format (types only)
-        run: cargo test --lib --no-default-features notify::
+        run: "cargo test --lib --no-default-features -- notify::tests"
 
       - name: Engine without the CLI
         run: cargo check --lib --no-default-features --features engine
