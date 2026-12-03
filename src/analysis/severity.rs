@@ -12,46 +12,14 @@
 //! Classification is infallible: anything that cannot be determined degrades
 //! to `Breaking` with a warning, never an error.
 
-use serde::{Deserialize, Serialize};
 use tokio_postgres::GenericClient;
 use tracing::{debug, warn};
 
+pub use crate::severity::{Severity, SeverityCounts};
 use crate::db::introspect;
 use crate::db::introspect::quote_qualified_identifier;
 use crate::sql::{ObjectType, SqlObject, split_sql_file};
 use crate::sql::objects::extract_type_name;
-
-/// Client-compatibility impact of a planned change. Variant order gives the
-/// `Ord`: Safe < Transient < Breaking, so a plan's rollup is `max()`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Severity {
-    /// Old clients unaffected.
-    #[default]
-    Safe,
-    /// Old clients briefly error until statement caches flush: the interface
-    /// is unchanged but the object's OID churns.
-    Transient,
-    /// Old clients permanently broken until redeployed.
-    Breaking,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SeverityCounts {
-    pub safe: usize,
-    pub transient: usize,
-    pub breaking: usize,
-}
-
-impl SeverityCounts {
-    pub fn record(&mut self, severity: Severity) {
-        match severity {
-            Severity::Safe => self.safe += 1,
-            Severity::Transient => self.transient += 1,
-            Severity::Breaking => self.breaking += 1,
-        }
-    }
-}
 
 /// True if clients can be compiled against this kind of object. Dropping or
 /// reshaping a non-referencable object changes performance or runtime side

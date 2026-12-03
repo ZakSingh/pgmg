@@ -1,5 +1,6 @@
 use serde::{Serialize, Deserialize};
-use crate::analysis::{Severity, SeverityCounts};
+use crate::severity::{Severity, SeverityCounts};
+#[cfg(feature = "engine")]
 use crate::sql::{SqlObject, ObjectType};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,6 +21,7 @@ pub struct LineSpan {
 }
 
 impl ObjectLoadedNotification {
+    #[cfg(feature = "engine")]
     pub fn from_sql_object(obj: &SqlObject) -> Self {
         let object_type = match &obj.object_type {
             ObjectType::Table => "table",
@@ -61,6 +63,7 @@ impl ObjectLoadedNotification {
 }
 
 /// Emit a NOTIFY event for an object that was loaded
+#[cfg(feature = "engine")]
 pub async fn emit_object_loaded_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ObjectLoadedNotification,
@@ -116,6 +119,7 @@ impl ApplyInitiatedNotification {
 /// Must be issued OUTSIDE the apply transaction (auto-commit): NOTIFY inside a
 /// transaction is only delivered at commit, which would defeat announcing the
 /// apply before its changes land.
+#[cfg(feature = "engine")]
 pub async fn emit_apply_initiated_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplyInitiatedNotification,
@@ -173,6 +177,7 @@ impl ApplyFailedNotification {
 ///
 /// Must be issued OUTSIDE the failed transaction (auto-commit): a NOTIFY
 /// issued inside it would be discarded by the rollback.
+#[cfg(feature = "engine")]
 pub async fn emit_apply_failed_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplyFailedNotification,
@@ -240,6 +245,7 @@ impl ApplySucceededNotification {
 /// This is best-effort from the caller's perspective, but when issued inside the
 /// apply transaction the NOTIFY is delivered atomically on commit (and discarded
 /// on rollback), so listeners never see a change that didn't land.
+#[cfg(feature = "engine")]
 pub async fn emit_apply_succeeded_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplySucceededNotification,
@@ -263,9 +269,12 @@ pub async fn emit_apply_succeeded_notification<C: tokio_postgres::GenericClient>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "engine")]
     use crate::sql::QualifiedIdent;
+    #[cfg(feature = "engine")]
     use std::path::PathBuf;
     
+    #[cfg(feature = "engine")]
     #[test]
     fn test_notification_from_sql_object() {
         let mut obj = SqlObject::new(
@@ -315,6 +324,7 @@ mod tests {
         assert!(json.contains(r#""end_line":15"#));
     }
     
+    #[cfg(feature = "engine")]
     #[test]
     fn test_notification_without_optional_fields() {
         let obj = SqlObject::new(
