@@ -5,7 +5,7 @@ use url::Url;
 use sha2::{Sha256, Digest};
 use std::fs;
 use crate::config::PgmgConfig;
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 
 /// Parse a PostgreSQL connection string and extract its components
 pub fn parse_connection_string(conn_str: &str) -> Result<ConnectionComponents, Box<dyn std::error::Error>> {

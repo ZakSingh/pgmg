@@ -1,7 +1,7 @@
 use crate::db::{connect_with_url, scan_sql_files};
 use crate::plpgsql_check::{check_all_functions, is_plpgsql_check_available, resolve_source_location, PlpgsqlCheckError, display_check_errors};
 use crate::BuiltinCatalog;
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 use std::path::PathBuf;
 use std::time::Instant;
 

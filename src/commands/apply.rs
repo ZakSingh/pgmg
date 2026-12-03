@@ -14,7 +14,7 @@ use tracing::{info, warn, debug, error};
 use tokio_postgres::GenericClient;
 
 #[cfg(feature = "cli")]
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 
 #[derive(Debug, Default, serde::Serialize)]
 pub struct ApplyResult {

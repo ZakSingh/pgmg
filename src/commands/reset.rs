@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 use crate::db::{StateManager, connection::{DatabaseConfig, connect_to_database}};
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 
 #[derive(Debug)]
 pub struct ResetResult {

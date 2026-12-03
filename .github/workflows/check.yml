@@ -1,0 +1,66 @@
+name: Check feature combinations
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# pgmg is consumed three ways, and each has to keep compiling on its own:
+#
+#   no features    notification payload types only (a NOTIFY listener)
+#   engine / tls   the library without the CLI (an embedded migrator)
+#   default        the CLI
+#
+# Feature unification hides a missing gate whenever the default build is the
+# only one compiled, so the reduced builds are checked explicitly here.
+
+jobs:
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: check-cargo-
+
+      - name: Types only
+        run: cargo check --lib --no-default-features
+
+      - name: Types only pulls in no engine or CLI crates
+        run: |
+          tree="$(cargo tree --no-default-features -e normal --prefix none)"
+          echo "$tree"
+          if echo "$tree" | grep -E '^(pg_query|prost|bindgen|petgraph|clap|tokio|tokio-postgres) '; then
+            echo "::error::the types-only build depends on an engine or CLI crate"
+            exit 1
+          fi
+
+      - name: Notification wire format (types only)
+        run: cargo test --lib --no-default-features notify::
+
+      - name: Engine without the CLI
+        run: cargo check --lib --no-default-features --features engine
+
+      - name: Engine with TLS, without the CLI
+        run: cargo check --lib --no-default-features --features tls
+
+      - name: Library without the CLI pulls in no CLI crates
+        run: |
+          tree="$(cargo tree --no-default-features --features tls -e normal --prefix none)"
+          if echo "$tree" | grep -E '^(clap|owo-colors|console|color-eyre|notify) '; then
+            echo "::error::the library build without the cli feature depends on a CLI crate"
+            exit 1
+          fi
+
+      - name: Default
+        run: cargo check --all-targets --features tls

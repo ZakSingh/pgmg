@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::fs;
 use std::io::{self, Write};
 use chrono::{Utc, DateTime};
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 use crate::config::PgmgConfig;
 
 #[derive(Debug)]

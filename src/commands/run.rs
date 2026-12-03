@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use crate::config::PgmgConfig;
 #[cfg(feature = "cli")]
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 
 /// Execute a SQL file using psql
 pub async fn execute_run(

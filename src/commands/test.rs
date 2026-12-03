@@ -3,7 +3,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 use crate::db::{connect_with_url, TestDatabase};
 use crate::sql::splitter::split_sql_file;
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 // Manual TAP parsing implementation
 
 #[derive(Debug)]
@@ -314,7 +314,7 @@ SET client_min_messages TO 'INFO';
             let detailed_error = if let Some(_pg_err) = e.as_db_error() {
                 // We have a database error with details
                 use crate::error::{extract_postgres_error_details, calculate_line_column};
-                use owo_colors::OwoColorize;
+                use crate::style::Colorize;
                 
                 if let Some(details) = extract_postgres_error_details(&e) {
                     let mut output = format!("SQL Execution Error in {}", 

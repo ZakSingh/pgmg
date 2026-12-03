@@ -1,5 +1,5 @@
 use crate::sql::{SqlObject, ObjectType};
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 
 #[derive(Debug, Clone)]
 pub struct PlpgsqlCheckResult {

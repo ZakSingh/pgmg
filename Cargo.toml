@@ -20,11 +20,11 @@ default = ["cli"]
 # for services that listen for pgmg's NOTIFY events without running migrations.
 engine = [
     "dep:tokio", "dep:tokio-postgres", "dep:postgres-types", "dep:futures-util",
-    "dep:pg_query", "dep:regex", "dep:petgraph", "dep:sha2", "dep:notify",
+    "dep:pg_query", "dep:regex", "dep:petgraph", "dep:sha2",
     "dep:toml", "dep:url", "dep:percent-encoding", "dep:chrono", "dep:thiserror",
     "dep:tracing", "dep:tracing-subscriber",
 ]
-cli = ["engine", "dep:clap", "dep:owo-colors", "dep:console", "dep:color-eyre"]
+cli = ["engine", "dep:clap", "dep:owo-colors", "dep:console", "dep:color-eyre", "dep:notify"]
 tls = ["engine", "dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots", "dep:rustls-pemfile"]
 
 [dependencies]

@@ -5,8 +5,7 @@ use crate::db::state::ConstraintUse;
 use crate::sql::{SqlObject, ObjectType, QualifiedIdent, objects::calculate_ddl_hash, MigrationAnalysis, definition_sensitive_to_added_columns, has_late_bound_body, references_only_from_body, AlterImpact, TableAlteration, format_qualified_name, state_object_name, parse_state_object_name, human_object_name, with_or_replace};
 use crate::analysis::{DependencyGraph, ObjectRef, Severity, SeverityCounts, severity};
 use crate::BuiltinCatalog;
-#[cfg(feature = "cli")]
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 use tracing::{debug, info, warn};
 
 #[derive(Debug, serde::Serialize)]

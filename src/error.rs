@@ -398,7 +398,7 @@ pub fn format_postgres_error_with_details(
     sql: &str,
     err: &tokio_postgres::Error,
 ) -> String {
-    use owo_colors::OwoColorize;
+    use crate::style::Colorize;
     
     let mut output = format!("Failed to execute SQL for {}", object_name.red());
     

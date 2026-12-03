@@ -175,20 +175,15 @@ macro_rules! log_object_change {
 }
 
 /// Format output for CLI with colors
+#[cfg(feature = "cli")]
 pub mod output {
-    #[cfg(feature = "cli")]
     use console::{style, Emoji};
     use std::fmt::Display;
     
-    #[cfg(feature = "cli")]
     static CHECKMARK: Emoji<'_, '_> = Emoji("✓ ", "[OK] ");
-    #[cfg(feature = "cli")]
     static CROSS: Emoji<'_, '_> = Emoji("✗ ", "[FAIL] ");
-    #[cfg(feature = "cli")]
     static ARROW: Emoji<'_, '_> = Emoji("→ ", "-> ");
-    #[cfg(feature = "cli")]
     static WARNING: Emoji<'_, '_> = Emoji("⚠ ", "[WARN] ");
-    #[cfg(feature = "cli")]
     static INFO: Emoji<'_, '_> = Emoji("ℹ ", "[INFO] ");
     
     pub fn success(message: impl Display) {

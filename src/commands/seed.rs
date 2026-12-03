@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::fs;
 use crate::db::connect_with_url;
-use owo_colors::OwoColorize;
+use crate::style::Colorize;
 use tracing::{debug, info};
 
 #[derive(Debug)]

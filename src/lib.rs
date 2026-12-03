@@ -31,6 +31,8 @@ pub mod logging;
 pub mod plpgsql_check;
 #[cfg(feature = "engine")]
 pub mod output;
+#[cfg(feature = "engine")]
+pub mod style;
 
 pub use severity::{Severity, SeverityCounts};
 
