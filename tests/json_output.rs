@@ -132,6 +132,8 @@ fn apply_result_json_shape() {
         errors: vec![],
         plpgsql_errors_found: 1,
         plpgsql_warnings_found: 2,
+        severity: Severity::Breaking,
+        severity_counts: SeverityCounts { safe: 0, transient: 0, breaking: 1 },
     };
     let v: Value = serde_json::to_value(&result).unwrap();
 
@@ -139,8 +141,10 @@ fn apply_result_json_shape() {
     assert_eq!(v["objects_created"][0], "VIEW public.active_users");
     assert_eq!(v["plpgsql_errors_found"], 1);
     assert_eq!(v["plpgsql_warnings_found"], 2);
+    assert_eq!(v["severity"], "breaking");
+    assert_eq!(v["severity_counts"]["breaking"], 1);
 
-    // All seven fields are present, both for a populated and a default result
+    // All nine fields are present, both for a populated and a default result
     for value in [v, serde_json::to_value(ApplyResult::default()).unwrap()] {
         let keys = value.as_object().unwrap();
         for key in [
@@ -151,6 +155,8 @@ fn apply_result_json_shape() {
             "errors",
             "plpgsql_errors_found",
             "plpgsql_warnings_found",
+            "severity",
+            "severity_counts",
         ] {
             assert!(keys.contains_key(key), "missing key: {}", key);
         }

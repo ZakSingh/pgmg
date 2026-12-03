@@ -6,7 +6,7 @@ use crate::db::introspect::{get_existing_function_signatures, quote_qualified_id
 use crate::sql::{SqlObject, ObjectType, state_object_name, parse_state_object_name, objects::{calculate_ddl_hash, extract_trigger_table}, splitter::split_sql_file, migration_analyzer::extract_enum_add_value_statements};
 use crate::commands::plan::{execute_plan, ChangeOperation, PlanResult};
 use crate::config::PgmgConfig;
-use crate::analysis::ObjectRef;
+use crate::analysis::{ObjectRef, Severity, SeverityCounts};
 use crate::notify::{ObjectLoadedNotification, emit_object_loaded_notification, ApplyInitiatedNotification, emit_apply_initiated_notification, ApplyFailedNotification, emit_apply_failed_notification, ApplySucceededNotification, emit_apply_succeeded_notification};
 use crate::plpgsql_check::{check_modified_functions, check_soft_dependent_functions, display_check_errors};
 use crate::error::format_postgres_error_with_details;
@@ -25,6 +25,10 @@ pub struct ApplyResult {
     pub errors: Vec<String>,
     pub plpgsql_errors_found: usize,
     pub plpgsql_warnings_found: usize,
+    /// Worst client-compatibility impact of what this run planned to apply
+    /// (Safe when there was nothing to do), as `pgmg plan` reports it.
+    pub severity: Severity,
+    pub severity_counts: SeverityCounts,
 }
 
 pub async fn execute_apply(
@@ -236,16 +240,6 @@ async fn execute_apply_internal(
     let state_manager = StateManager::new(client);
     state_manager.initialize().await?;
 
-    let mut apply_result = ApplyResult {
-        migrations_applied: Vec::new(),
-        objects_created: Vec::new(),
-        objects_updated: Vec::new(),
-        objects_deleted: Vec::new(),
-        errors: Vec::new(),
-        plpgsql_errors_found: 0,
-        plpgsql_warnings_found: 0,
-    };
-
     // Step 1: Get the plan to understand what needs to be applied
     let plan_result = execute_plan(
         migrations_dir.clone(),
@@ -254,10 +248,28 @@ async fn execute_apply_internal(
         None, // No graph output for apply
     ).await?;
 
+    let mut apply_result = ApplyResult {
+        severity: plan_result.severity,
+        severity_counts: plan_result.severity_counts,
+        ..Default::default()
+    };
+
     if plan_result.changes.is_empty() && plan_result.new_migrations.is_empty() {
         info!("No changes to apply. Database is up to date.");
         return Ok(apply_result);
     }
+
+    // Logged before anything runs, so a failed apply still leaves a record of
+    // what it set out to do.
+    info!(
+        severity = ?plan_result.severity,
+        safe = plan_result.severity_counts.safe,
+        transient = plan_result.severity_counts.transient,
+        breaking = plan_result.severity_counts.breaking,
+        changes = plan_result.changes.len(),
+        migrations = plan_result.new_migrations.len(),
+        "Applying plan"
+    );
 
     // Announce the apply — and its overall client-compatibility severity —
     // before any change runs, so listeners can prepare (e.g. pause traffic

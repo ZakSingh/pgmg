@@ -23,10 +23,11 @@ use crate::sql::objects::extract_type_name;
 
 /// Client-compatibility impact of a planned change. Variant order gives the
 /// `Ord`: Safe < Transient < Breaking, so a plan's rollup is `max()`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     /// Old clients unaffected.
+    #[default]
     Safe,
     /// Old clients briefly error until statement caches flush: the interface
     /// is unchanged but the object's OID churns.

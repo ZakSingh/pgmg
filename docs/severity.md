@@ -195,6 +195,11 @@ JSON output (`pgmg plan --format json`, same for `status`):
 }
 ```
 
+`pgmg apply --format json` and the library's `ApplyResult` carry the same
+`severity` / `severity_counts` rollup for the plan the run applied (`safe` when
+there was nothing to do), so a caller does not need to plan separately to learn
+it.
+
 ## Apply lifecycle events
 
 When `pgmg apply` has pending changes it announces its lifecycle on three
