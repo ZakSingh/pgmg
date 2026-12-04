@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::fs;
 use crate::db::tls::{TlsMode, TlsConfig};
 
@@ -99,6 +99,40 @@ impl PgmgConfig {
         Ok(Some(config))
     }
     
+    /// Load `pgmg.toml` from `dir`, with the relative paths in it resolved
+    /// against `dir` rather than the current directory: for a program that
+    /// links pgmg and does not run from the project's directory.
+    pub fn load_from_dir(dir: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+        let config_path = dir.join("pgmg.toml");
+
+        if !config_path.exists() {
+            return Ok(None);
+        }
+
+        let content = fs::read_to_string(&config_path)?;
+        let mut config: PgmgConfig = toml::from_str(&content)?;
+
+        let resolve = |path: &mut Option<PathBuf>| {
+            if let Some(path) = path {
+                *path = dir.join(&*path);
+            }
+        };
+        resolve(&mut config.migrations_dir);
+        resolve(&mut config.code_dir);
+        resolve(&mut config.seed_dir);
+        resolve(&mut config.output_graph);
+        if let Some(template) = &mut config.template {
+            resolve(&mut template.prelude);
+        }
+        if let Some(tls) = &mut config.tls {
+            resolve(&mut tls.sslrootcert);
+            resolve(&mut tls.sslcert);
+            resolve(&mut tls.sslkey);
+        }
+
+        Ok(Some(config))
+    }
+
     /// Merge CLI arguments with config file values
     /// CLI arguments take precedence over config file values
     pub fn merge_with_cli(
@@ -283,6 +317,29 @@ impl Default for PgmgConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_load_from_dir_resolves_relative_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("pgmg.toml"), r#"
+            migrations_dir = "sql/migrations"
+            code_dir = "/absolute/code"
+
+            [template]
+            prelude = "sql/prelude.sql"
+
+            [profiles.test]
+            seeds = ["a.sql"]
+        "#).unwrap();
+
+        let config = PgmgConfig::load_from_dir(dir.path()).unwrap().unwrap();
+        assert_eq!(config.migrations_dir, Some(dir.path().join("sql/migrations")));
+        assert_eq!(config.code_dir, Some(PathBuf::from("/absolute/code")));
+        assert_eq!(config.template.unwrap().prelude, Some(dir.path().join("sql/prelude.sql")));
+        assert_eq!(config.profiles.unwrap()["test"].seeds, vec![PathBuf::from("a.sql")]);
+
+        assert!(PgmgConfig::load_from_dir(&dir.path().join("missing")).unwrap().is_none());
+    }
     use tempfile::tempdir;
     use std::env;
 
