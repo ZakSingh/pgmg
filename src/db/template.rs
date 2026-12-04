@@ -104,7 +104,11 @@ impl Fingerprint {
         }
 
         let seed_files = config.profile_seed_files(profile)?;
-        let seed = if seed_files.is_empty() { String::new() } else { seed_fingerprint(&seed_files)? };
+        let seed = if seed_files.is_empty() {
+            String::new()
+        } else {
+            seed_fingerprint(&seed_files, config.seed_dir.as_deref())?
+        };
 
         Ok(Self { base: hex(base), migration_chain, code: hex(code), seed })
     }
@@ -180,9 +184,10 @@ fn collect_code_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), BoxErr
 /// Seed files by content, and the data files they load by name, size and
 /// modification time: those run to hundreds of megabytes, too much to read on
 /// every test run. A data file is any quoted string in a seed file whose last
-/// path component names a file beside that seed file (the directory part is
-/// often a path on the server, e.g. `COPY ... FROM '/srv/seeds/product.csv'`).
-fn seed_fingerprint(seed_files: &[PathBuf]) -> Result<String, BoxError> {
+/// path component names a file beside that seed file or in the seed directory
+/// (the directory part is often a path on the server, e.g.
+/// `COPY ... FROM '/srv/seeds/product.csv'`).
+fn seed_fingerprint(seed_files: &[PathBuf], seed_dir: Option<&Path>) -> Result<String, BoxError> {
     let literal = regex::Regex::new(r"'([^'\n]+)'").expect("valid regex");
     let mut hasher = Sha256::new();
     for seed_file in seed_files {
@@ -190,10 +195,11 @@ fn seed_fingerprint(seed_files: &[PathBuf]) -> Result<String, BoxError> {
         let name = seed_file.file_name().unwrap_or_default().to_string_lossy();
         hash_named(&mut hasher, &name, content.as_bytes());
 
-        let dir = seed_file.parent().unwrap_or(Path::new("."));
+        let beside = seed_file.parent().unwrap_or(Path::new("."));
         let data_files: BTreeSet<PathBuf> = literal
             .captures_iter(&content)
-            .filter_map(|capture| Path::new(&capture[1]).file_name().map(|name| dir.join(name)))
+            .filter_map(|capture| Path::new(&capture[1]).file_name().map(|name| name.to_owned()))
+            .flat_map(|name| [Some(beside), seed_dir].into_iter().flatten().map(move |dir| dir.join(&name)))
             .filter(|path| path != seed_file && path.is_file())
             .collect();
         for data_file in data_files {
@@ -808,7 +814,7 @@ mod tests {
     #[test]
     fn seed_fingerprint_covers_referenced_data_files() {
         let dir = tempdir().unwrap();
-        let config = config_in(dir.path());
+        let mut config = config_in(dir.path());
         let seeds = dir.path().join("seeds");
         fs::write(seeds.join("a.sql"), "copy t from '/server/path/seeds/t.csv' with (format csv);").unwrap();
         fs::write(seeds.join("t.csv"), "1\n").unwrap();
@@ -820,6 +826,14 @@ mod tests {
 
         fs::write(seeds.join("t.csv"), "1\n2\n").unwrap();
         assert_ne!(before, Fingerprint::compute(&config, "test").unwrap().seed);
+
+        // A seed file in a subdirectory loads data files of the seed directory.
+        fs::create_dir(seeds.join("sub")).unwrap();
+        fs::rename(seeds.join("a.sql"), seeds.join("sub/a.sql")).unwrap();
+        config.profiles = Some([("test".to_string(), ProfileSection { seeds: vec!["sub/a.sql".into()] })].into());
+        let nested = Fingerprint::compute(&config, "test").unwrap().seed;
+        fs::write(seeds.join("t.csv"), "1\n2\n3\n").unwrap();
+        assert_ne!(nested, Fingerprint::compute(&config, "test").unwrap().seed);
     }
 
     #[test]

@@ -236,7 +236,7 @@ seeds = ["01_catalog.sql", "02_rates.sql"]   # relative to seed_dir, in order
 ```
 
 The profile `schema` is built in and has no seed files. A seed file's data
-files (a quoted name in it that is a file beside it, as in
+files (a quoted name in it that is a file beside it or in `seed_dir`, as in
 `COPY ... FROM '/srv/seeds/product.csv'`) are fingerprinted by size and
 modification time; the seed files themselves by content.
 
