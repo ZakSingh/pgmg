@@ -128,7 +128,6 @@ pub mod output {
     static CHECKMARK: Emoji<'_, '_> = Emoji("✓ ", "[OK] ");
     static CROSS: Emoji<'_, '_> = Emoji("✗ ", "[FAIL] ");
     static ARROW: Emoji<'_, '_> = Emoji("→ ", "-> ");
-    static WARNING: Emoji<'_, '_> = Emoji("⚠ ", "[WARN] ");
     static INFO: Emoji<'_, '_> = Emoji("ℹ ", "[INFO] ");
     
     pub fn success(message: impl Display) {
@@ -137,10 +136,6 @@ pub mod output {
     
     pub fn error(message: impl Display) {
         eprintln!("{} {}", style(CROSS).red(), style(message).red());
-    }
-    
-    pub fn warning(message: impl Display) {
-        println!("{} {}", style(WARNING).yellow(), style(message).yellow());
     }
     
     pub fn info(message: impl Display) {
@@ -155,9 +150,6 @@ pub mod output {
         println!("\n{}", style(message).bold().underlined());
     }
     
-    pub fn subheader(message: impl Display) {
-        println!("\n{}", style(message).bold());
-    }
 }
 
 /// Helper to format durations in human-readable format

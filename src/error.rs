@@ -111,13 +111,6 @@ pub enum PgmgError {
         message: String,
     },
 
-    // Watch Mode Errors (for future use)
-    #[error("Failed to watch {path}: {message}")]
-    WatchError {
-        path: PathBuf,
-        message: String,
-    },
-
     // Resource Management Errors
     #[error("Mutex poisoned: {0}")]
     MutexPoisoned(String),

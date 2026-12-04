@@ -1,7 +1,5 @@
 pub mod plan;
 pub mod apply;
-#[cfg(feature = "cli")]
-pub mod watch;
 pub mod reset;
 pub mod test;
 pub mod seed;
@@ -11,10 +9,8 @@ pub mod run;
 
 pub use plan::{execute_plan, PlanResult, ChangeOperation};
 pub use apply::{execute_apply, ApplyResult};
-#[cfg(feature = "cli")]
-pub use watch::{execute_watch, WatchConfig};
 pub use reset::{execute_reset, ResetResult};
-pub use test::{execute_test, execute_test_with_options, TestResult};
+pub use test::{execute_test, TestResult};
 pub use seed::{execute_seed, execute_seed_files, SeedResult};
 pub use new::{execute_new, NewResult};
 pub use check::{execute_check, CheckResult};

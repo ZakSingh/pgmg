@@ -1,6 +1,6 @@
 use pgmg::cli::{Cli, Commands, OutputFormat, TemplateAction};
 use pgmg::db::{Template, TemplateOutcome};
-use pgmg::commands::{execute_plan, print_plan_summary, execute_apply, print_apply_summary, ApplyResult, execute_watch, WatchConfig, execute_reset, print_reset_summary, execute_test, print_test_summary, execute_seed, print_seed_summary, execute_new, print_new_summary, execute_check, print_check_summary, execute_run};
+use pgmg::commands::{execute_plan, print_plan_summary, execute_apply, print_apply_summary, ApplyResult, execute_reset, print_reset_summary, execute_test, print_test_summary, execute_seed, print_seed_summary, execute_new, print_new_summary, execute_check, print_check_summary, execute_run};
 use pgmg::config::PgmgConfig;
 use pgmg::error::{PgmgError, Result};
 use pgmg::logging;
@@ -112,49 +112,6 @@ async fn run(cli: Cli) -> Result<()> {
             ).await
         }
         
-        Commands::Watch { migrations_dir, code_dir, connection_string, debounce_ms, no_auto_apply } => {
-            // Merge CLI args with config file
-            let merged_config = PgmgConfig::merge_with_cli(
-                config_file,
-                migrations_dir,
-                code_dir,
-                connection_string,
-                None, // watch command doesn't use output_graph
-            ).with_dev_mode(true);
-            
-            // Require connection string
-            let conn_str = merged_config.connection_string.clone()
-                .or_else(|| std::env::var("DATABASE_URL").ok())
-                .ok_or_else(|| PgmgError::Configuration(
-                    "No connection string provided. Use --connection-string, DATABASE_URL env var, or pgmg.toml".to_string()
-                ))?;
-            
-            // Create watch configuration
-            let watch_config = WatchConfig {
-                migrations_dir: merged_config.migrations_dir.clone(),
-                code_dir: merged_config.code_dir.clone(),
-                connection_string: conn_str,
-                debounce_duration: std::time::Duration::from_millis(debounce_ms),
-                auto_apply: !no_auto_apply,
-                pgmg_config: merged_config,
-            };
-            
-            // Log configuration
-            debug!("Connection: {}", watch_config.connection_string.replace(|c: char| c == ':' || c == '@', "*"));
-            if let Some(ref dir) = watch_config.migrations_dir {
-                debug!("Migrations directory: {}", dir.display());
-            }
-            if let Some(ref dir) = watch_config.code_dir {
-                debug!("Code directory: {}", dir.display());
-            }
-            if watch_config.pgmg_config.development_mode.unwrap_or(false) {
-                info!("Development mode enabled - NOTIFY events will be emitted");
-            }
-            debug!("Debounce: {}ms", debounce_ms);
-            debug!("Auto-apply: {}", watch_config.auto_apply);
-            
-            execute_watch(watch_config).await
-        }
         Commands::Reset { connection_string, force } => {
             logging::output::header("Database Reset");
             

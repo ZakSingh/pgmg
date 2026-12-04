@@ -105,29 +105,6 @@ pub enum Commands {
         dev: bool,
     },
     
-    /// Watch for file changes and automatically reload (always runs in development mode)
-    Watch {
-        /// Directory containing sequential migration files
-        #[arg(long)]
-        migrations_dir: Option<PathBuf>,
-        
-        /// Directory containing declarative SQL objects (views, functions, types)
-        #[arg(long)]
-        code_dir: Option<PathBuf>,
-        
-        /// PostgreSQL connection string
-        #[arg(long)]
-        connection_string: Option<String>,
-        
-        /// Debounce duration in milliseconds (default: 500ms)
-        #[arg(long, default_value = "500")]
-        debounce_ms: u64,
-        
-        /// Disable automatic apply after detecting changes
-        #[arg(long)]
-        no_auto_apply: bool,
-    },
-    
     /// Reset database (drop and recreate from scratch)
     Reset {
         /// PostgreSQL connection string
@@ -337,32 +314,6 @@ mod tests {
                 assert_eq!(dev, false);
             }
             _ => panic!("Expected Apply command"),
-        }
-    }
-
-    #[test]
-    fn test_watch_command_parsing() {
-        let args = vec![
-            "pgmg",
-            "watch",
-            "--migrations-dir", "/path/to/migrations",
-            "--code-dir", "/path/to/sql",
-            "--connection-string", "postgresql://localhost/db",
-            "--debounce-ms", "1000",
-            "--no-auto-apply"
-        ];
-        
-        let cli = Cli::try_parse_from(args).unwrap();
-        
-        match cli.command {
-            Commands::Watch { migrations_dir, code_dir, connection_string, debounce_ms, no_auto_apply } => {
-                assert_eq!(migrations_dir, Some(PathBuf::from("/path/to/migrations")));
-                assert_eq!(code_dir, Some(PathBuf::from("/path/to/sql")));
-                assert_eq!(connection_string, Some("postgresql://localhost/db".to_string()));
-                assert_eq!(debounce_ms, 1000);
-                assert_eq!(no_auto_apply, true);
-            }
-            _ => panic!("Expected Watch command"),
         }
     }
 

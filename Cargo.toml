@@ -24,7 +24,7 @@ engine = [
     "dep:toml", "dep:url", "dep:percent-encoding", "dep:chrono", "dep:thiserror",
     "dep:tracing", "dep:tracing-subscriber",
 ]
-cli = ["engine", "dep:clap", "dep:owo-colors", "dep:console", "dep:color-eyre", "dep:notify"]
+cli = ["engine", "dep:clap", "dep:owo-colors", "dep:console", "dep:color-eyre"]
 tls = ["engine", "dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots", "dep:rustls-pemfile"]
 
 [dependencies]
@@ -38,7 +38,6 @@ serde_json = "1.0"
 clap = { version = "4.5.41", features= ["derive"], optional = true }
 petgraph = { version = "0.8", optional = true }
 sha2 = { version = "0.10", optional = true }
-notify = { version = "8.1", optional = true }
 toml = { version = "0.9", optional = true }
 url = { version = "2.5", optional = true }
 percent-encoding = { version = "2.3", optional = true }

@@ -45,17 +45,6 @@ pub async fn execute_test(
     quiet: bool,
     config: &crate::config::PgmgConfig,
 ) -> Result<TestResult, Box<dyn std::error::Error + Send + Sync>> {
-    execute_test_with_options(path, connection_string, tap_output, !quiet, quiet, config).await
-}
-
-pub async fn execute_test_with_options(
-    path: Option<PathBuf>,
-    connection_string: String,
-    tap_output: bool,
-    show_immediate_results: bool,
-    quiet: bool,
-    config: &crate::config::PgmgConfig,
-) -> Result<TestResult, Box<dyn std::error::Error + Send + Sync>> {
     let start_time = Instant::now();
     
     // Discover test files
@@ -121,7 +110,7 @@ pub async fn execute_test_with_options(
             total_skipped += file_result.skipped_count;
             
             // Print immediate results if requested and not in quiet mode
-            if show_immediate_results && !quiet {
+            if !quiet {
                 if file_result.passed {
                     println!("  {} {} tests passed", "✓".green(), file_result.test_count);
                 } else {

@@ -186,11 +186,6 @@ vim sql/views/user_stats.sql
 pgmg apply --code-dir=./sql --connection-string=...
 ```
 
-#### Live reloading of code-only changes
-
-During development, you can run `pgmg watch --code-dir=./sql` to automatically reload database
-objects upon file changes.
-
 ### Template Databases
 
 Test databases are cloned from *templates*: databases with the migrations, the
