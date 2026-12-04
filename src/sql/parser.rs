@@ -1173,12 +1173,14 @@ fn extract_dependencies_from_plpgsql_function(
         
         // Check if it's a regular SQL statement
         // Remove leading/trailing parentheses if present
-        let expr_trimmed = expr.trim().trim_start_matches('(').trim_end_matches(')').trim();
+        let expr_trimmed = strip_wrapping_parens(&expr);
         let expr_upper = expr_trimmed.to_uppercase();
         if expr_upper.starts_with("SELECT") 
             || expr_upper.starts_with("INSERT")
             || expr_upper.starts_with("UPDATE")
             || expr_upper.starts_with("DELETE")
+            || expr_upper.starts_with("MERGE")
+            || expr_upper.starts_with("CALL")
             || expr_upper.starts_with("WITH") {
             // It's a SQL statement, analyze it but avoid recursive PL/pgSQL analysis
             
@@ -1207,6 +1209,28 @@ fn extract_dependencies_from_plpgsql_function(
     }
     
     Ok(())
+}
+
+/// Strip parentheses that wrap the whole expression, `(select 1)`, and leave
+/// the ones that only end it: `call f(g())` keeps both of its own.
+fn strip_wrapping_parens(expr: &str) -> &str {
+    let mut expr = expr.trim();
+    while expr.starts_with('(') && expr.ends_with(')') {
+        let mut depth = 0usize;
+        let wraps_whole = expr.char_indices().all(|(index, c)| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth > 0 || index == expr.len() - 1
+        });
+        if !wraps_whole {
+            break;
+        }
+        expr = expr[1..expr.len() - 1].trim();
+    }
+    expr
 }
 
 fn extract_plpgsql_expressions_from_json(value: &Value) -> Vec<String> {
@@ -1872,6 +1896,59 @@ mod tests {
         let void_type = QualifiedIdent::from_name("void".to_string());
         assert!(result.types.contains(&int_type));
         assert!(result.types.contains(&void_type));
+    }
+
+    #[test]
+    fn test_plpgsql_call_statement() {
+        let sql = r#"
+        create procedure jobs.refresh_index()
+            language plpgsql as
+        $$
+        begin
+            call core.rebuild_index(core.pick_scope());
+        end;
+        $$"#;
+
+        let result = analyze_statement(sql).unwrap();
+
+        let called = QualifiedIdent::new(Some("core".to_string()), "rebuild_index".to_string());
+        assert!(result.functions.contains(&called), "functions: {:?}", result.functions);
+        let argument = QualifiedIdent::new(Some("core".to_string()), "pick_scope".to_string());
+        assert!(result.functions.contains(&argument), "functions: {:?}", result.functions);
+    }
+
+    #[test]
+    fn test_plpgsql_statement_ending_in_a_call() {
+        let sql = r#"
+        create function api.touch() returns void
+            language plpgsql as
+        $$
+        begin
+            perform core.record_touch(core.current_actor());
+        end;
+        $$"#;
+
+        let result = analyze_statement(sql).unwrap();
+
+        let called = QualifiedIdent::new(Some("core".to_string()), "record_touch".to_string());
+        assert!(result.functions.contains(&called), "functions: {:?}", result.functions);
+    }
+
+    #[test]
+    fn test_strip_wrapping_parens() {
+        assert_eq!(strip_wrapping_parens(" ((select 1)) "), "select 1");
+        assert_eq!(strip_wrapping_parens("call f(g())"), "call f(g())");
+        assert_eq!(strip_wrapping_parens("(select 1) union (select 2)"), "(select 1) union (select 2)");
+    }
+
+    #[test]
+    fn test_top_level_call_statement() {
+        let result = analyze_statement("call core.rebuild_index(core.pick_scope())").unwrap();
+
+        let called = QualifiedIdent::new(Some("core".to_string()), "rebuild_index".to_string());
+        assert!(result.functions.contains(&called), "functions: {:?}", result.functions);
+        let argument = QualifiedIdent::new(Some("core".to_string()), "pick_scope".to_string());
+        assert!(result.functions.contains(&argument), "functions: {:?}", result.functions);
     }
 
     #[test]
