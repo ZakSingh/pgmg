@@ -1,6 +1,7 @@
 use tokio_postgres::NoTls;
 use pgmg::{analyze_statement, filter_builtins, BuiltinCatalog, DependencyGraph};
-use pgmg::cli::{Cli, Commands, OutputFormat};
+use pgmg::cli::{Cli, Commands, OutputFormat, TemplateAction};
+use pgmg::db::{Template, TemplateOutcome};
 use pgmg::commands::{execute_plan, print_plan_summary, execute_apply, print_apply_summary, ApplyResult, execute_watch, WatchConfig, execute_reset, print_reset_summary, execute_test, print_test_summary, execute_seed, print_seed_summary, execute_new, print_new_summary, execute_check, print_check_summary, execute_run};
 use pgmg::config::PgmgConfig;
 use pgmg::error::{PgmgError, Result};
@@ -240,7 +241,7 @@ async fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         
-        Commands::Seed { seed_dir, connection_string } => {
+        Commands::Seed { seed_dir, connection_string, profile } => {
             logging::output::header("Executing Seed Files");
             
             // Merge CLI args with config file
@@ -262,41 +263,84 @@ async fn run(cli: Cli) -> Result<()> {
                 return Err(PgmgError::InvalidConnectionString(conn_str));
             }
             
-            // Require seed directory
-            let seed_directory = merged_config.seed_dir
-                .ok_or_else(|| PgmgError::Configuration(
-                    "No seed directory provided. Use --seed-dir or specify seed_dir in pgmg.toml".to_string()
-                ))?;
-            
-            // Validate seed directory exists
-            if !seed_directory.exists() {
-                return Err(PgmgError::Configuration(
-                    format!("Seed directory does not exist: {}", seed_directory.display())
-                ));
-            }
-            
-            if !seed_directory.is_dir() {
-                return Err(PgmgError::Configuration(
-                    format!("Seed path is not a directory: {}", seed_directory.display())
-                ));
-            }
-            
-            // Log configuration (with masked credentials)
-            debug!("Connection: {}", conn_str.replace(|c: char| c == ':' || c == '@', "*"));
-            debug!("Seed directory: {}", seed_directory.display());
-            
-            // Execute seed with progress tracking
+            // A profile names its own files; otherwise every file in the seed directory runs.
             let start = std::time::Instant::now();
-            let result = execute_seed(seed_directory, conn_str).await
-                .map_err(|e| PgmgError::Other(format!("Seed execution failed: {}", e)))?;
-            
+            let result = if let Some(profile) = profile {
+                let seed_files = merged_config.profile_seed_files(&profile)
+                    .map_err(|e| PgmgError::Configuration(e.to_string()))?;
+                debug!("Seed profile: {}", profile);
+                pgmg::commands::execute_seed_files(seed_files, conn_str).await
+            } else {
+                let seed_directory = merged_config.seed_dir
+                    .ok_or_else(|| PgmgError::Configuration(
+                        "No seed directory provided. Use --seed-dir or specify seed_dir in pgmg.toml".to_string()
+                    ))?;
+
+                if !seed_directory.exists() {
+                    return Err(PgmgError::Configuration(
+                        format!("Seed directory does not exist: {}", seed_directory.display())
+                    ));
+                }
+
+                if !seed_directory.is_dir() {
+                    return Err(PgmgError::Configuration(
+                        format!("Seed path is not a directory: {}", seed_directory.display())
+                    ));
+                }
+
+                debug!("Seed directory: {}", seed_directory.display());
+                execute_seed(seed_directory, conn_str).await
+            }.map_err(|e| PgmgError::Other(format!("Seed execution failed: {}", e)))?;
+
             let elapsed = start.elapsed();
             info!("Seed completed in {}", logging::format_duration(elapsed));
-            
+
             print_seed_summary(&result);
             Ok(())
         }
         
+        Commands::Template { action } => {
+            let (connection_string, profile, rebuild) = match &action {
+                TemplateAction::Ensure { profile, connection_string } => (connection_string, Some(profile), false),
+                TemplateAction::Rebuild { profile, connection_string } => (connection_string, Some(profile), true),
+                TemplateAction::List { connection_string } => (connection_string, None, false),
+            };
+            let merged_config = PgmgConfig::merge_with_cli(config_file, None, None, connection_string.clone(), None);
+            let conn_str = merged_config.connection_string.clone()
+                .or_else(|| std::env::var("DATABASE_URL").ok())
+                .ok_or_else(|| PgmgError::Configuration(
+                    "No connection string provided. Use --connection-string, DATABASE_URL env var, or pgmg.toml".to_string()
+                ))?;
+            if !conn_str.starts_with("postgres://") && !conn_str.starts_with("postgresql://") {
+                return Err(PgmgError::InvalidConnectionString(conn_str));
+            }
+
+            let Some(profile) = profile else {
+                let templates = Template::list(&conn_str).await
+                    .map_err(|e| PgmgError::Other(format!("Could not list templates: {}", e)))?;
+                for template in templates {
+                    println!("{}\t{}\t{} MB", template.name, template.profile, template.size_bytes / (1024 * 1024));
+                }
+                return Ok(());
+            };
+
+            let template = if rebuild {
+                Template::rebuild(&merged_config, &conn_str, profile).await
+            } else {
+                Template::ensure(&merged_config, &conn_str, profile).await
+            }.map_err(|e| PgmgError::Other(format!("Template build failed: {}", e)))?;
+
+            match template.outcome() {
+                TemplateOutcome::Reused => info!("Template is up to date"),
+                TemplateOutcome::Derived { parent } => info!(
+                    "Derived from {} in {}", parent, logging::format_duration(template.elapsed())
+                ),
+                TemplateOutcome::Built => info!("Built in {}", logging::format_duration(template.elapsed())),
+            }
+            println!("{}", template.name());
+            Ok(())
+        }
+
         Commands::New { name, migrations_dir } => {
             logging::output::header("Creating New Migration");
 

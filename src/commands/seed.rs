@@ -14,9 +14,27 @@ pub async fn execute_seed(
     seed_dir: PathBuf,
     connection_string: String,
 ) -> Result<SeedResult, Box<dyn std::error::Error>> {
+    let seed_files = scan_seed_files(&seed_dir)?;
+
+    if seed_files.is_empty() {
+        info!("No seed files found in directory: {}", seed_dir.display());
+        return Ok(SeedResult {
+            files_processed: Vec::new(),
+            errors: Vec::new(),
+        });
+    }
+
+    execute_seed_files(seed_files, connection_string).await
+}
+
+/// Execute the given seed files, in the order given, in one transaction.
+pub async fn execute_seed_files(
+    seed_files: Vec<PathBuf>,
+    connection_string: String,
+) -> Result<SeedResult, Box<dyn std::error::Error>> {
     // Connect to database
     let (mut client, connection) = connect_with_url(&connection_string).await?;
-    
+
     // Spawn connection handler
     connection.spawn();
 
@@ -24,14 +42,6 @@ pub async fn execute_seed(
         files_processed: Vec::new(),
         errors: Vec::new(),
     };
-
-    // Scan seed directory for .sql files
-    let seed_files = scan_seed_files(&seed_dir)?;
-    
-    if seed_files.is_empty() {
-        info!("No seed files found in directory: {}", seed_dir.display());
-        return Ok(result);
-    }
 
     info!("Found {} seed files to execute", seed_files.len());
     

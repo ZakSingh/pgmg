@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::fs;
 use std::time::{Duration, Instant};
-use crate::db::{connect_with_url, TestDatabase};
+use crate::db::{connect_with_url, Template, TemplateOutcome, SCHEMA_PROFILE};
 use crate::sql::splitter::split_sql_file;
 use crate::style::Colorize;
 // Manual TAP parsing implementation
@@ -67,14 +67,22 @@ pub async fn execute_test_with_options(
     
     println!("{} Found {} test file(s)", "→".cyan(), test_files.len());
     
-    // Create isolated test database using template for speed
+    // Clone an isolated test database from the schema template, which is
+    // built or brought up to date first if the SQL on disk has changed.
     println!("{} Creating isolated test database...", "→".cyan());
-    let test_db = TestDatabase::new_with_template(
-        &connection_string,
-        config.migrations_dir.clone(),
-        config.code_dir.clone(),
-        config,
-    ).await?;
+    let template = Template::ensure(config, &connection_string, SCHEMA_PROFILE).await?;
+    match template.outcome() {
+        TemplateOutcome::Reused => {}
+        TemplateOutcome::Derived { parent } => println!(
+            "  {} Template {} derived from {} in {:.1}s",
+            "✓".green(), template.name(), parent, template.elapsed().as_secs_f64()
+        ),
+        TemplateOutcome::Built => println!(
+            "  {} Template {} built in {:.1}s",
+            "✓".green(), template.name(), template.elapsed().as_secs_f64()
+        ),
+    }
+    let test_db = template.clone_db().await?;
     println!("  {} Created test database: {}", "✓".green(), test_db.name);
     
     // Connect to test database

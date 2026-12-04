@@ -46,6 +46,8 @@ pub use analysis::{DependencyGraph, ObjectRef, DependencyType};
 #[cfg(feature = "engine")]
 pub use db::{StateManager, DatabaseConfig, connect_to_database, connect_with_url, scan_sql_files, scan_migrations};
 #[cfg(feature = "engine")]
+pub use db::{Template, TemplateOutcome, CloneOptions, TemplateInfo, TestDatabase, SCHEMA_PROFILE};
+#[cfg(feature = "engine")]
 pub use config::PgmgConfig;
 #[cfg(feature = "engine")]
 pub use error::{PgmgError, Result, ErrorContext};

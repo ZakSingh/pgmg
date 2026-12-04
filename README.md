@@ -191,6 +191,65 @@ pgmg apply --code-dir=./sql --connection-string=...
 During development, you can run `pgmg watch --code-dir=./sql` to automatically reload database
 objects upon file changes.
 
+### Template Databases
+
+Test databases are cloned from *templates*: databases with the migrations, the
+managed code and, for a profile that lists some, seed data already in them.
+
+```bash
+pgmg test                              # pgTAP tests, in a clone of the `schema` template
+pgmg template ensure --profile test    # print the template's name, building it if needed
+pgmg template rebuild --profile test   # build it again from an empty database
+pgmg template list
+pgmg seed --profile test               # run a profile's seed files against a database
+```
+
+A template is named after a fingerprint of what it holds,
+`<database>_tpl_<profile>_<fingerprint>`, and is never changed once built, so
+there is nothing to refresh by hand: SQL that differs gets a different template,
+and two working trees never share one.
+
+A missing template is built by cloning the newest one that the SQL on disk can
+be applied on top of and running an ordinary apply on the clone, so an edited
+function costs a clone and an incremental apply. A template qualifies as that
+parent when the migrations it ran are still on disk, unedited, with no new one
+sorting before the last of them, and its seed data is what the profile asks
+for (or it has none, and is then seeded). With no such parent, the build starts
+from an empty database. All but the newest few templates of a profile are
+dropped as new ones are built.
+
+Seed data is only loaded, never re-derived: if managed code that a seed file
+*calls* changes (a function that builds an index over the seeded rows, say), a
+template derived from an older one still holds what the old code produced. Run
+`pgmg template rebuild` then. A build from an empty database, as on a fresh CI
+server, is always exact.
+
+```toml
+[template]
+prelude = "sql/test_prelude.sql"   # run in a new template before the migrations
+keep = 3                           # templates kept per profile
+clone_strategy = "file_copy"       # STRATEGY of the cloning CREATE DATABASE (PostgreSQL 15+)
+clone_tablespace = "fast_disk"
+
+[profiles.test]
+seeds = ["01_catalog.sql", "02_rates.sql"]   # relative to seed_dir, in order
+```
+
+The profile `schema` is built in and has no seed files. A seed file's data
+files (a quoted name in it that is a file beside it, as in
+`COPY ... FROM '/srv/seeds/product.csv'`) are fingerprinted by size and
+modification time; the seed files themselves by content.
+
+A test harness links the same code:
+
+```rust
+let template = pgmg::Template::ensure(&config, &connection_string, "test").await?;
+let database = template.clone_db().await?;   // dropped with `database`
+```
+
+Keep the `Template` for as long as its clones are in use. It marks them as
+belonging to a live run; the clones of a run that died are dropped by the next.
+
 ## Implementation
 
 ### State Tracking

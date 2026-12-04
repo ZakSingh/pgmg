@@ -171,6 +171,17 @@ pub enum Commands {
         /// PostgreSQL connection string
         #[arg(long)]
         connection_string: Option<String>,
+
+        /// Run the seed files of this profile ([profiles.<name>] in pgmg.toml)
+        /// instead of every file in the seed directory
+        #[arg(long, conflicts_with = "seed_dir")]
+        profile: Option<String>,
+    },
+
+    /// Manage the template databases that test databases are cloned from
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
     },
     
     /// Create a new migration file
@@ -210,6 +221,38 @@ pub enum Commands {
         #[arg(value_name = "FILE")]
         file: PathBuf,
         
+        /// PostgreSQL connection string
+        #[arg(long)]
+        connection_string: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Clone, Debug)]
+pub enum TemplateAction {
+    /// Print the name of the template for the SQL on disk, building it if needed
+    Ensure {
+        /// Profile whose seed files the template holds
+        #[arg(long, default_value = "schema")]
+        profile: String,
+
+        /// PostgreSQL connection string
+        #[arg(long)]
+        connection_string: Option<String>,
+    },
+
+    /// Build the template from an empty database, replacing the existing one
+    Rebuild {
+        /// Profile whose seed files the template holds
+        #[arg(long, default_value = "schema")]
+        profile: String,
+
+        /// PostgreSQL connection string
+        #[arg(long)]
+        connection_string: Option<String>,
+    },
+
+    /// List the templates on the server
+    List {
         /// PostgreSQL connection string
         #[arg(long)]
         connection_string: Option<String>,
@@ -401,12 +444,36 @@ mod tests {
         let cli = Cli::try_parse_from(args).unwrap();
         
         match cli.command {
-            Commands::Seed { seed_dir, connection_string } => {
+            Commands::Seed { seed_dir, connection_string, .. } => {
                 assert_eq!(seed_dir, Some(PathBuf::from("/path/to/seeds")));
                 assert_eq!(connection_string, Some("postgresql://localhost/test_db".to_string()));
             }
             _ => panic!("Expected Seed command"),
         }
+    }
+
+    #[test]
+    fn test_template_command_parsing() {
+        let cli = Cli::try_parse_from(["pgmg", "template", "ensure", "--profile", "test"]).unwrap();
+        match cli.command {
+            Commands::Template { action: TemplateAction::Ensure { profile, connection_string } } => {
+                assert_eq!(profile, "test");
+                assert_eq!(connection_string, None);
+            }
+            _ => panic!("Expected template ensure"),
+        }
+
+        let cli = Cli::try_parse_from(["pgmg", "template", "rebuild"]).unwrap();
+        match cli.command {
+            Commands::Template { action: TemplateAction::Rebuild { profile, .. } } => assert_eq!(profile, "schema"),
+            _ => panic!("Expected template rebuild"),
+        }
+    }
+
+    #[test]
+    fn test_seed_profile_conflicts_with_seed_dir() {
+        assert!(Cli::try_parse_from(["pgmg", "seed", "--profile", "test"]).is_ok());
+        assert!(Cli::try_parse_from(["pgmg", "seed", "--profile", "test", "--seed-dir", "seeds"]).is_err());
     }
 
     #[test]
@@ -419,7 +486,7 @@ mod tests {
         let cli = Cli::try_parse_from(args).unwrap();
         
         match cli.command {
-            Commands::Seed { seed_dir, connection_string } => {
+            Commands::Seed { seed_dir, connection_string, .. } => {
                 assert_eq!(seed_dir, None);
                 assert_eq!(connection_string, None);
             }

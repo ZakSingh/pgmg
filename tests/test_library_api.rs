@@ -34,6 +34,8 @@ async fn test_apply_migrations_library_api() -> Result<(), Box<dyn std::error::E
         emit_notify_events: Some(false),
         check_plpgsql: Some(false),
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     // Execute apply - all output goes through tracing
@@ -95,6 +97,8 @@ async fn test_apply_migrations_with_custom_directories() -> Result<(), Box<dyn s
         emit_notify_events: Some(false),
         check_plpgsql: Some(false),
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     // Apply with custom directories
@@ -138,6 +142,8 @@ async fn test_apply_migrations_handles_errors() -> Result<(), Box<dyn std::error
         emit_notify_events: Some(false),
         check_plpgsql: Some(false),
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     // This should fail
@@ -195,6 +201,8 @@ async fn test_apply_migrations_with_plpgsql_check() -> Result<(), Box<dyn std::e
         emit_notify_events: Some(false),
         check_plpgsql: Some(true),      // Enable plpgsql_check
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     let result = apply_migrations(&config).await?;
@@ -236,6 +244,8 @@ async fn test_migration_result_details() -> Result<(), Box<dyn std::error::Error
         emit_notify_events: Some(false),
         check_plpgsql: Some(false),
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     let result = apply_migrations(&config).await?;
@@ -269,6 +279,8 @@ async fn test_migration_idempotency() -> Result<(), Box<dyn std::error::Error>> 
         emit_notify_events: Some(false),
         check_plpgsql: Some(false),
         tls: None,
+        template: None,
+        profiles: None,
     };
     
     // First application

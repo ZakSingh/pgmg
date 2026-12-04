@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::fs;
 use crate::db::tls::{TlsMode, TlsConfig};
@@ -31,6 +32,41 @@ pub struct PgmgConfig {
     
     /// TLS/SSL configuration
     pub tls: Option<TlsConfigSection>,
+
+    /// How template databases are built and cloned (`[template]`)
+    #[serde(default)]
+    pub template: Option<TemplateSection>,
+
+    /// Named seed profiles (`[profiles.<name>]`): the seed files a template of
+    /// that profile, or `pgmg seed --profile <name>`, loads
+    #[serde(default)]
+    pub profiles: Option<BTreeMap<String, ProfileSection>>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TemplateSection {
+    /// SQL file run in a new template before any migration, for what the
+    /// migrations expect to find but a test server lacks (e.g. a stub of an
+    /// extension's schema)
+    pub prelude: Option<PathBuf>,
+
+    /// How many templates of one profile to keep (default 3); older ones that
+    /// no test run is using are dropped
+    pub keep: Option<usize>,
+
+    /// `STRATEGY` for the `CREATE DATABASE` that clones a template
+    /// (`wal_log` or `file_copy`, PostgreSQL 15+). Server default when unset.
+    pub clone_strategy: Option<String>,
+
+    /// Tablespace the clones are created in
+    pub clone_tablespace: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProfileSection {
+    /// Seed files, relative to `seed_dir`, in the order they run
+    #[serde(default)]
+    pub seeds: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +120,8 @@ impl PgmgConfig {
             emit_notify_events: base_config.emit_notify_events,
             check_plpgsql: base_config.check_plpgsql,
             tls: base_config.tls,
+            template: base_config.template,
+            profiles: base_config.profiles,
         }
     }
     
@@ -106,6 +144,8 @@ impl PgmgConfig {
             emit_notify_events: base_config.emit_notify_events,
             check_plpgsql: base_config.check_plpgsql,
             tls: base_config.tls,
+            template: base_config.template,
+            profiles: base_config.profiles,
         }
     }
     
@@ -127,6 +167,8 @@ impl PgmgConfig {
             emit_notify_events: base_config.emit_notify_events,
             check_plpgsql: base_config.check_plpgsql,
             tls: base_config.tls,
+            template: base_config.template,
+            profiles: base_config.profiles,
         }
     }
     
@@ -158,6 +200,8 @@ impl PgmgConfig {
             emit_notify_events: Some(false),
             check_plpgsql: Some(false),
             tls: None,
+            template: None,
+            profiles: None,
         };
         
         let content = toml::to_string_pretty(&sample_config)?;
@@ -192,6 +236,32 @@ impl PgmgConfig {
     }
 }
 
+impl PgmgConfig {
+    /// The seed files of a profile, resolved against `seed_dir`. The profile
+    /// `schema` is built in and has none.
+    pub fn profile_seed_files(&self, profile: &str) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+        let Some(section) = self.profiles.as_ref().and_then(|profiles| profiles.get(profile)) else {
+            if profile == crate::db::template::SCHEMA_PROFILE {
+                return Ok(Vec::new());
+            }
+            return Err(format!("No [profiles.{profile}] section in pgmg.toml").into());
+        };
+        if section.seeds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let seed_dir = self.seed_dir.as_ref()
+            .ok_or_else(|| format!("Profile '{profile}' lists seed files but no seed_dir is configured"))?;
+        section.seeds.iter().map(|seed| {
+            let path = seed_dir.join(seed);
+            if path.is_file() {
+                Ok(path)
+            } else {
+                Err(format!("Seed file of profile '{profile}' not found: {}", path.display()).into())
+            }
+        }).collect()
+    }
+}
+
 impl Default for PgmgConfig {
     fn default() -> Self {
         Self {
@@ -204,6 +274,8 @@ impl Default for PgmgConfig {
             emit_notify_events: None,
             check_plpgsql: None,
             tls: None,
+            template: None,
+            profiles: None,
         }
     }
 }
@@ -226,6 +298,8 @@ mod tests {
             emit_notify_events: Some(false),
             check_plpgsql: Some(true),
             tls: None,
+            template: None,
+            profiles: None,
         };
         
         let toml_str = toml::to_string(&config).unwrap();
@@ -253,6 +327,8 @@ mod tests {
             emit_notify_events: Some(true),
             check_plpgsql: Some(false),
             tls: None,
+            template: None,
+            profiles: None,
         };
         
         let merged = PgmgConfig::merge_with_cli(

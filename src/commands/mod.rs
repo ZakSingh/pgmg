@@ -15,7 +15,7 @@ pub use apply::{execute_apply, ApplyResult};
 pub use watch::{execute_watch, WatchConfig};
 pub use reset::{execute_reset, ResetResult};
 pub use test::{execute_test, execute_test_with_options, TestResult};
-pub use seed::{execute_seed, SeedResult};
+pub use seed::{execute_seed, execute_seed_files, SeedResult};
 pub use new::{execute_new, NewResult};
 pub use check::{execute_check, CheckResult};
 pub use run::{execute_run, run_sql_file};
