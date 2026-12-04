@@ -59,61 +59,6 @@ pub fn init(verbosity: u8, log_to_stderr: bool) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
-/// Progress indicator for long-running operations
-pub struct Progress {
-    message: String,
-    count: usize,
-    total: Option<usize>,
-}
-
-impl Progress {
-    pub fn new(message: impl Into<String>) -> Self {
-        let message = message.into();
-        println!("{}", message);
-        Self {
-            message,
-            count: 0,
-            total: None,
-        }
-    }
-    
-    pub fn with_total(message: impl Into<String>, total: usize) -> Self {
-        let message = message.into();
-        println!("{} (0/{})", message, total);
-        Self {
-            message,
-            count: 0,
-            total: Some(total),
-        }
-    }
-    
-    pub fn increment(&mut self) {
-        self.count += 1;
-        self.update();
-    }
-    
-    pub fn update(&self) {
-        if let Some(total) = self.total {
-            // Clear the line and rewrite
-            print!("\r{} ({}/{})", self.message, self.count, total);
-            use std::io::{self, Write};
-            io::stdout().flush().unwrap();
-        }
-    }
-    
-    pub fn finish(&self) {
-        if self.total.is_some() {
-            println!(); // New line after progress
-        }
-    }
-}
-
-impl Drop for Progress {
-    fn drop(&mut self) {
-        self.finish();
-    }
-}
-
 /// Logging macros that include structured context
 
 #[macro_export]

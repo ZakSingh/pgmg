@@ -1,7 +1,7 @@
 use serde::{Serialize, Deserialize};
 use crate::severity::{Severity, SeverityCounts};
 #[cfg(feature = "engine")]
-use crate::sql::{SqlObject, ObjectType};
+use crate::sql::SqlObject;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObjectLoadedNotification {
@@ -23,21 +23,7 @@ pub struct LineSpan {
 impl ObjectLoadedNotification {
     #[cfg(feature = "engine")]
     pub fn from_sql_object(obj: &SqlObject) -> Self {
-        let object_type = match &obj.object_type {
-            ObjectType::Table => "table",
-            ObjectType::View => "view",
-            ObjectType::MaterializedView => "materialized_view",
-            ObjectType::Function => "function",
-            ObjectType::Procedure => "procedure",
-            ObjectType::Type => "type",
-            ObjectType::Domain => "domain",
-            ObjectType::Index => "index",
-            ObjectType::Trigger => "trigger",
-            ObjectType::Comment => "comment",
-            ObjectType::CronJob => "cron_job",
-            ObjectType::Aggregate => "aggregate",
-            ObjectType::Operator => "operator",
-        }.to_string();
+        let object_type = obj.object_type.state_name().to_string();
         
         let span = match (obj.start_line, obj.end_line) {
             (Some(start), Some(end)) => Some(LineSpan {
@@ -270,7 +256,7 @@ pub async fn emit_apply_succeeded_notification<C: tokio_postgres::GenericClient>
 mod tests {
     use super::*;
     #[cfg(feature = "engine")]
-    use crate::sql::QualifiedIdent;
+    use crate::sql::{ObjectType, QualifiedIdent};
     #[cfg(feature = "engine")]
     use std::path::PathBuf;
     

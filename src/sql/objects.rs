@@ -8,8 +8,7 @@ use pg_query;
 #[derive(Debug)]
 enum CronOperation {
     Schedule { job_name: String, command: String },
-    #[allow(dead_code)]
-    Unschedule { job_name: String },
+    Unschedule,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
@@ -28,6 +27,49 @@ pub enum ObjectType {
     CronJob,
     Aggregate,
     Operator,
+}
+
+impl ObjectType {
+    /// The name this type is recorded under in `pgmg_state` and
+    /// `pgmg_dependencies`, and sent as in notifications.
+    pub fn state_name(&self) -> &'static str {
+        match self {
+            ObjectType::Table => "table",
+            ObjectType::View => "view",
+            ObjectType::MaterializedView => "materialized_view",
+            ObjectType::Function => "function",
+            ObjectType::Procedure => "procedure",
+            ObjectType::Type => "type",
+            ObjectType::Domain => "domain",
+            ObjectType::Index => "index",
+            ObjectType::Trigger => "trigger",
+            ObjectType::Comment => "comment",
+            ObjectType::CronJob => "cron_job",
+            ObjectType::Aggregate => "aggregate",
+            ObjectType::Operator => "operator",
+        }
+    }
+
+    /// The type recorded under `name`, if it is one this pgmg knows.
+    pub fn from_state_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|object_type| object_type.state_name() == name).cloned()
+    }
+
+    const ALL: [ObjectType; 13] = [
+        ObjectType::Table,
+        ObjectType::View,
+        ObjectType::MaterializedView,
+        ObjectType::Function,
+        ObjectType::Procedure,
+        ObjectType::Type,
+        ObjectType::Domain,
+        ObjectType::Index,
+        ObjectType::Trigger,
+        ObjectType::Comment,
+        ObjectType::CronJob,
+        ObjectType::Aggregate,
+        ObjectType::Operator,
+    ];
 }
 
 impl fmt::Display for ObjectType {
@@ -98,12 +140,6 @@ impl SqlObject {
             end_line: None,
             trigger_table: None,
         }
-    }
-
-    pub fn with_line_numbers(mut self, start_line: Option<usize>, end_line: Option<usize>) -> Self {
-        self.start_line = start_line;
-        self.end_line = end_line;
-        self
     }
 
     pub fn with_trigger_table(mut self, trigger_table: Option<QualifiedIdent>) -> Self {
@@ -319,7 +355,7 @@ pub fn parse_sql_object(statement: &str) -> Result<Option<ParsedSqlObject>, Box<
                                         trigger_table: None,
                                     }));
                                 }
-                                CronOperation::Unschedule { job_name: _ } => {
+                                CronOperation::Unschedule => {
                                     // For unschedule, we don't create a parsed object
                                     // This will be handled by the drop detection logic
                                     return Ok(None);
@@ -1000,11 +1036,7 @@ fn parse_cron_function_call(func_call: &pg_query::protobuf::FuncCall) -> Result<
         }
         Some(false) => {
             // Extract job name from first argument
-            if let Some(job_name) = extract_cron_job_name(func_call)? {
-                Ok(Some(CronOperation::Unschedule { job_name }))
-            } else {
-                Ok(None)
-            }
+            Ok(extract_cron_job_name(func_call)?.map(|_| CronOperation::Unschedule))
         }
         None => Ok(None),
     }
@@ -1196,6 +1228,20 @@ pub fn with_or_replace(ddl: &str) -> Option<String> {
                 .then(|| ddl.to_string())
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod state_name_tests {
+    use super::ObjectType;
+
+    #[test]
+    fn state_names_round_trip() {
+        for object_type in ObjectType::ALL {
+            assert_eq!(ObjectType::from_state_name(object_type.state_name()), Some(object_type));
+        }
+        assert_eq!(ObjectType::from_state_name("materialized_view"), Some(ObjectType::MaterializedView));
+        assert_eq!(ObjectType::from_state_name("sequence"), None);
     }
 }
 

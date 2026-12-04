@@ -1,4 +1,4 @@
-use pgmg::error::{PgmgError, ErrorContext};
+use pgmg::error::PgmgError;
 use std::path::PathBuf;
 
 #[test]
@@ -12,18 +12,6 @@ fn test_error_display() {
     let display = err.to_string();
     assert!(display.contains("test.sql"));
     assert!(display.contains("Invalid syntax"));
-}
-
-#[test]
-fn test_error_context() {
-    // Test file context
-    let result: Result<(), PgmgError> = Err(PgmgError::Other("test error".to_string()));
-    let with_context = result.file_context("my_file.sql");
-    
-    match with_context {
-        Err(e) => assert_eq!(e.to_string(), "test error"),
-        Ok(_) => panic!("Expected error"),
-    }
 }
 
 #[test]

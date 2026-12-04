@@ -1,6 +1,6 @@
 mod common;
 
-use common::{TestEnvironment, fixtures};
+use common::TestEnvironment;
 use pgmg::commands::execute_apply;
 use pgmg::config::PgmgConfig;
 use indoc::indoc;

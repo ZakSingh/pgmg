@@ -1,4 +1,4 @@
-use tokio_postgres::Client;
+use tokio_postgres::{Client, GenericClient};
 use std::collections::{HashMap, HashSet};
 use crate::sql::{ObjectType, QualifiedIdent, state_object_name, parse_state_object_name};
 use std::time::SystemTime;
@@ -243,16 +243,6 @@ impl<'a> StateManager<'a> {
         Ok(migrations)
     }
 
-    /// Record a migration as applied
-    pub async fn record_migration(&self, name: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.client.execute(
-            "INSERT INTO pgmg.pgmg_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
-            &[&name],
-        ).await?;
-
-        Ok(())
-    }
-
     /// Get all tracked objects with their current hashes
     pub async fn get_tracked_objects(&self) -> Result<Vec<ObjectRecord>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client.query(
@@ -263,7 +253,7 @@ impl<'a> StateManager<'a> {
         let mut objects = Vec::new();
         for row in rows {
             let object_type_str: String = row.get(0);
-            let object_type = match self.string_to_object_type(&object_type_str) {
+            let object_type = match ObjectType::from_state_name(&object_type_str) {
                 Some(object_type) => object_type,
                 None => continue, // Skip unknown types
             };
@@ -294,73 +284,6 @@ impl<'a> StateManager<'a> {
             &[],
         ).await?.get(0);
         Ok(count == 0)
-    }
-
-    /// Update or insert an object's hash
-    pub async fn update_object_hash(
-        &self,
-        object_type: &ObjectType,
-        object_name: &QualifiedIdent,
-        trigger_table: Option<&QualifiedIdent>,
-        ddl_hash: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let object_type_str = self.object_type_to_string(object_type);
-        let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-        self.client.execute(
-            r#"
-            INSERT INTO pgmg.pgmg_state (object_type, object_name, ddl_hash) 
-            VALUES ($1, $2, $3)
-            ON CONFLICT (object_type, object_name) 
-            DO UPDATE SET ddl_hash = $3, last_applied = NOW()
-            "#,
-            &[&object_type_str, &qualified_name, &ddl_hash],
-        ).await?;
-
-        Ok(())
-    }
-
-    /// Remove an object from tracking (when it's deleted)
-    pub async fn remove_object(
-        &self,
-        object_type: &ObjectType,
-        object_name: &QualifiedIdent,
-        trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let object_type_str = self.object_type_to_string(object_type);
-        let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-        self.client.execute(
-            "DELETE FROM pgmg.pgmg_state WHERE object_type = $1 AND object_name = $2",
-            &[&object_type_str, &qualified_name],
-        ).await?;
-
-        // Also remove dependencies
-        self.remove_object_dependencies(object_type, object_name, trigger_table).await?;
-
-        Ok(())
-    }
-
-    /// Get the hash for a specific object, if it exists
-    pub async fn get_object_hash(
-        &self,
-        object_type: &ObjectType,
-        object_name: &QualifiedIdent,
-        trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        let object_type_str = self.object_type_to_string(object_type);
-        let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-        let rows = self.client.query(
-            "SELECT ddl_hash FROM pgmg.pgmg_state WHERE object_type = $1 AND object_name = $2",
-            &[&object_type_str, &qualified_name],
-        ).await?;
-
-        if let Some(row) = rows.first() {
-            Ok(Some(row.get(0)))
-        } else {
-            Ok(None)
-        }
     }
 
     /// Get names of all applied migrations
@@ -403,13 +326,13 @@ impl<'a> StateManager<'a> {
         let applied: HashMap<(String, String), &str> = db_objects.iter()
             .map(|object| {
                 let name = state_object_name(&object.object_type, &object.object_name, object.trigger_table.as_ref());
-                ((self.object_type_to_string(&object.object_type).to_string(), name), object.ddl_hash.as_str())
+                ((object.object_type.state_name().to_string(), name), object.ddl_hash.as_str())
             })
             .collect();
         let unchanged: Vec<&crate::sql::SqlObject> = file_objects.iter()
             .filter(|object| {
                 let name = state_object_name(&object.object_type, &object.qualified_name, object.trigger_table.as_ref());
-                let key = (self.object_type_to_string(&object.object_type).to_string(), name);
+                let key = (object.object_type.state_name().to_string(), name);
                 applied.get(&key) == Some(&object.ddl_hash.as_str())
             })
             .collect();
@@ -417,7 +340,8 @@ impl<'a> StateManager<'a> {
         self.client.batch_execute("BEGIN").await?;
         let refreshed = async {
             for object in &unchanged {
-                self.store_object_dependencies(
+                store_object_dependencies(
+                    self.client,
                     &object.object_type,
                     &object.qualified_name,
                     object.trigger_table.as_ref(),
@@ -444,96 +368,6 @@ impl<'a> StateManager<'a> {
         Ok(())
     }
 
-    /// Store dependencies for an object
-    pub async fn store_object_dependencies(
-        &self,
-        object_type: &ObjectType,
-        object_name: &QualifiedIdent,
-        trigger_table: Option<&QualifiedIdent>,
-        dependencies: &crate::sql::Dependencies,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let object_type_str = self.object_type_to_string(object_type);
-        let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-        // First, remove existing dependencies for this object
-        self.client.execute(
-            "DELETE FROM pgmg.pgmg_dependencies WHERE dependent_type = $1 AND dependent_name = $2",
-            &[&object_type_str, &qualified_name],
-        ).await?;
-        
-        // Store relation dependencies
-        for dep in &dependencies.relations {
-            let dep_qualified = self.format_qualified_name(dep);
-            // Relations could be tables, views, or materialized views - we store as generic "relation"
-            self.client.execute(
-                r#"
-                INSERT INTO pgmg.pgmg_dependencies 
-                (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-                VALUES ($1, $2, 'relation', $3, 'hard')
-                "#,
-                &[&object_type_str, &qualified_name, &dep_qualified],
-            ).await?;
-        }
-        
-        // Store function dependencies
-        for dep in &dependencies.functions {
-            let dep_qualified = self.format_qualified_name(dep);
-            // Determine dependency kind based on dependent object type
-            let dep_kind = match object_type {
-                ObjectType::Function | ObjectType::Procedure => "soft",
-                _ => "hard",
-            };
-            self.client.execute(
-                r#"
-                INSERT INTO pgmg.pgmg_dependencies 
-                (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-                VALUES ($1, $2, 'function', $3, $4)
-                "#,
-                &[&object_type_str, &qualified_name, &dep_qualified, &dep_kind],
-            ).await?;
-        }
-        
-        // Store type dependencies
-        for dep in &dependencies.types {
-            let dep_qualified = self.format_qualified_name(dep);
-            self.client.execute(
-                r#"
-                INSERT INTO pgmg.pgmg_dependencies 
-                (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-                VALUES ($1, $2, 'type', $3, 'hard')
-                "#,
-                &[&object_type_str, &qualified_name, &dep_qualified],
-            ).await?;
-        }
-        
-        Ok(())
-    }
-    
-    /// Remove all dependencies for an object (when it's deleted)
-    pub async fn remove_object_dependencies(
-        &self,
-        object_type: &ObjectType,
-        object_name: &QualifiedIdent,
-        trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let object_type_str = self.object_type_to_string(object_type);
-        let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-        // Remove as dependent
-        self.client.execute(
-            "DELETE FROM pgmg.pgmg_dependencies WHERE dependent_type = $1 AND dependent_name = $2",
-            &[&object_type_str, &qualified_name],
-        ).await?;
-        
-        // Remove as dependency (cleanup references from other objects)
-        self.client.execute(
-            "DELETE FROM pgmg.pgmg_dependencies WHERE dependency_type = $1 AND dependency_name = $2",
-            &[&object_type_str, &qualified_name],
-        ).await?;
-        
-        Ok(())
-    }
-    
     /// Get stored dependencies for deleted objects.
     ///
     /// `deleted_objects` names are the raw state strings (`name:table` for
@@ -549,7 +383,7 @@ impl<'a> StateManager<'a> {
         let mut result = Vec::new();
         
         for (object_type, object_name) in deleted_objects {
-            let object_type_str = self.object_type_to_string(object_type);
+            let object_type_str = object_type.state_name();
             
             // Query dependencies for this deleted object
             let rows = self.client.query(
@@ -590,52 +424,8 @@ impl<'a> StateManager<'a> {
     }
     
     // Helper method to convert ObjectType to string
-    fn object_type_to_string(&self, object_type: &ObjectType) -> &'static str {
-        match object_type {
-            ObjectType::Table => "table",
-            ObjectType::View => "view",
-            ObjectType::MaterializedView => "materialized_view",
-            ObjectType::Function => "function",
-            ObjectType::Procedure => "procedure",
-            ObjectType::Type => "type",
-            ObjectType::Domain => "domain",
-            ObjectType::Index => "index",
-            ObjectType::Trigger => "trigger",
-            ObjectType::Comment => "comment",
-            ObjectType::CronJob => "cron_job",
-            ObjectType::Aggregate => "aggregate",
-            ObjectType::Operator => "operator",
-        }
-    }
-    
     // Helper method to format qualified names consistently
-    fn format_qualified_name(&self, name: &QualifiedIdent) -> String {
-        match &name.schema {
-            Some(schema) => format!("{}.{}", schema, name.name),
-            None => name.name.clone(),
-        }
-    }
-
     // Helper method to convert string back to ObjectType
-    fn string_to_object_type(&self, s: &str) -> Option<ObjectType> {
-        match s {
-            "table" => Some(ObjectType::Table),
-            "view" => Some(ObjectType::View),
-            "materialized_view" => Some(ObjectType::MaterializedView),
-            "function" => Some(ObjectType::Function),
-            "procedure" => Some(ObjectType::Procedure),
-            "type" => Some(ObjectType::Type),
-            "domain" => Some(ObjectType::Domain),
-            "index" => Some(ObjectType::Index),
-            "trigger" => Some(ObjectType::Trigger),
-            "comment" => Some(ObjectType::Comment),
-            "cron_job" => Some(ObjectType::CronJob),
-            "aggregate" => Some(ObjectType::Aggregate),
-            "operator" => Some(ObjectType::Operator),
-            _ => None,
-        }
-    }
-
     /// Find all managed objects that depend on the given relations (tables).
     ///
     /// This is used to identify objects that need to be pre-dropped before
@@ -676,7 +466,7 @@ impl<'a> StateManager<'a> {
             let dep_type_str: String = row.get(0);
             let dep_name: String = row.get(1);
 
-            if let Some(obj_type) = self.string_to_object_type(&dep_type_str) {
+            if let Some(obj_type) = ObjectType::from_state_name(&dep_type_str) {
                 result.push((obj_type, dep_name));
             }
         }
@@ -717,7 +507,7 @@ impl<'a> StateManager<'a> {
         Ok(rows.iter()
             .filter_map(|row| {
                 let dep_type: String = row.get(0);
-                self.string_to_object_type(&dep_type).map(|t| (t, row.get::<_, String>(1)))
+                ObjectType::from_state_name(&dep_type).map(|t| (t, row.get::<_, String>(1)))
             })
             .collect())
     }
@@ -781,51 +571,100 @@ pub enum ConstraintUse {
     UnknownTable,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    
-    // Note: These tests would require a real database connection
-    // For now, we'll add integration tests that can be run manually
-    
-    #[test]
-    fn test_object_type_string_conversion() {
-        let view_type = ObjectType::View;
-        let type_str = match view_type {
-            ObjectType::Table => "table",
-            ObjectType::View => "view",
-            ObjectType::MaterializedView => "materialized_view",
-            ObjectType::Function => "function",
-            ObjectType::Procedure => "procedure",
-            ObjectType::Type => "type",
-            ObjectType::Domain => "domain",
-            ObjectType::Index => "index",
-            ObjectType::Trigger => "trigger",
-            ObjectType::Comment => "comment",
-            ObjectType::CronJob => "cron_job",
-            ObjectType::Aggregate => "aggregate",
-            ObjectType::Operator => "operator",
-        };
-        
-        assert_eq!(type_str, "view");
-    }
+/// Record the hash of the definition an object was applied with.
+pub(crate) async fn update_object_hash<C: GenericClient>(
+    client: &C,
+    object_type: &ObjectType,
+    object_name: &QualifiedIdent,
+    trigger_table: Option<&QualifiedIdent>,
+    ddl_hash: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let object_type_str = object_type.state_name();
+    let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
-    #[test]
-    fn test_qualified_name_formatting() {
-        let qualified = QualifiedIdent::new(Some("api".to_string()), "user_stats".to_string());
-        let formatted = match &qualified.schema {
-            Some(schema) => format!("{}.{}", schema, qualified.name),
-            None => qualified.name.clone(),
+    client.execute(
+        r#"
+        INSERT INTO pgmg.pgmg_state (object_type, object_name, ddl_hash) 
+        VALUES ($1, $2, $3)
+        ON CONFLICT (object_type, object_name) 
+        DO UPDATE SET ddl_hash = $3, last_applied = NOW()
+        "#,
+        &[&object_type_str, &qualified_name, &ddl_hash],
+    ).await?;
+
+    Ok(())
+}
+
+/// Replace the recorded dependencies of an object.
+pub(crate) async fn store_object_dependencies<C: GenericClient>(
+    client: &C,
+    object_type: &ObjectType,
+    object_name: &QualifiedIdent,
+    trigger_table: Option<&QualifiedIdent>,
+    dependencies: &crate::sql::Dependencies,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let object_type_str = object_type.state_name();
+    let qualified_name = state_object_name(object_type, object_name, trigger_table);
+
+    // First, remove existing dependencies for this object
+    client.execute(
+        "DELETE FROM pgmg.pgmg_dependencies WHERE dependent_type = $1 AND dependent_name = $2",
+        &[&object_type_str, &qualified_name],
+    ).await?;
+    
+    // Store relation dependencies
+    for dep in &dependencies.relations {
+        let dep_qualified = match &dep.schema {
+            Some(schema) => format!("{}.{}", schema, dep.name),
+            None => dep.name.clone(),
         };
-        
-        assert_eq!(formatted, "api.user_stats");
-        
-        let unqualified = QualifiedIdent::from_name("users".to_string());
-        let formatted2 = match &unqualified.schema {
-            Some(schema) => format!("{}.{}", schema, unqualified.name),
-            None => unqualified.name.clone(),
-        };
-        
-        assert_eq!(formatted2, "users");
+        // Relations could be tables, views, or materialized views - we store as generic "relation"
+        client.execute(
+            r#"
+            INSERT INTO pgmg.pgmg_dependencies 
+            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
+            VALUES ($1, $2, 'relation', $3, 'hard')
+            "#,
+            &[&object_type_str, &qualified_name, &dep_qualified],
+        ).await?;
     }
+    
+    // Store function dependencies
+    for dep in &dependencies.functions {
+        let dep_qualified = match &dep.schema {
+            Some(schema) => format!("{}.{}", schema, dep.name),
+            None => dep.name.clone(),
+        };
+        // Determine dependency kind based on dependent object type
+        let dep_kind = match object_type {
+            ObjectType::Function | ObjectType::Procedure => "soft",
+            _ => "hard",
+        };
+        client.execute(
+            r#"
+            INSERT INTO pgmg.pgmg_dependencies 
+            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
+            VALUES ($1, $2, 'function', $3, $4)
+            "#,
+            &[&object_type_str, &qualified_name, &dep_qualified, &dep_kind],
+        ).await?;
+    }
+    
+    // Store type dependencies
+    for dep in &dependencies.types {
+        let dep_qualified = match &dep.schema {
+            Some(schema) => format!("{}.{}", schema, dep.name),
+            None => dep.name.clone(),
+        };
+        client.execute(
+            r#"
+            INSERT INTO pgmg.pgmg_dependencies 
+            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
+            VALUES ($1, $2, 'type', $3, 'hard')
+            "#,
+            &[&object_type_str, &qualified_name, &dep_qualified],
+        ).await?;
+    }
+    
+    Ok(())
 }

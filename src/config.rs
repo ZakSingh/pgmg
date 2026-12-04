@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::fs;
 use crate::db::tls::{TlsMode, TlsConfig};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PgmgConfig {
     /// Database connection string
     pub connection_string: Option<String>,
@@ -166,23 +166,17 @@ impl PgmgConfig {
         cli_connection_string: Option<String>,
         cli_output_graph: Option<PathBuf>,
     ) -> Self {
-        let base_config = config_file.unwrap_or_default();
-        
+        let base = config_file.unwrap_or_default();
+
         Self {
-            connection_string: cli_connection_string.or(base_config.connection_string),
-            migrations_dir: cli_migrations_dir.or(base_config.migrations_dir),
-            code_dir: cli_code_dir.or(base_config.code_dir),
-            seed_dir: base_config.seed_dir,
-            output_graph: cli_output_graph.or(base_config.output_graph),
-            development_mode: base_config.development_mode,
-            emit_notify_events: base_config.emit_notify_events,
-            check_plpgsql: base_config.check_plpgsql,
-            tls: base_config.tls,
-            template: base_config.template,
-            profiles: base_config.profiles,
+            connection_string: cli_connection_string.or(base.connection_string),
+            migrations_dir: cli_migrations_dir.or(base.migrations_dir),
+            code_dir: cli_code_dir.or(base.code_dir),
+            output_graph: cli_output_graph.or(base.output_graph),
+            ..base
         }
     }
-    
+
     /// Merge CLI arguments with config file values for seed command
     /// CLI arguments take precedence over config file values
     pub fn merge_with_cli_seed(
@@ -190,46 +184,29 @@ impl PgmgConfig {
         cli_seed_dir: Option<PathBuf>,
         cli_connection_string: Option<String>,
     ) -> Self {
-        let base_config = config_file.unwrap_or_default();
-        
+        let base = config_file.unwrap_or_default();
+
         Self {
-            connection_string: cli_connection_string.or(base_config.connection_string),
-            migrations_dir: base_config.migrations_dir,
-            code_dir: base_config.code_dir,
-            seed_dir: cli_seed_dir.or(base_config.seed_dir),
-            output_graph: base_config.output_graph,
-            development_mode: base_config.development_mode,
-            emit_notify_events: base_config.emit_notify_events,
-            check_plpgsql: base_config.check_plpgsql,
-            tls: base_config.tls,
-            template: base_config.template,
-            profiles: base_config.profiles,
+            connection_string: cli_connection_string.or(base.connection_string),
+            seed_dir: cli_seed_dir.or(base.seed_dir),
+            ..base
         }
     }
-    
+
     /// Merge CLI arguments with config file values for new command
     /// CLI arguments take precedence over config file values
     pub fn merge_with_cli_new(
         config_file: Option<Self>,
         cli_migrations_dir: Option<PathBuf>,
     ) -> Self {
-        let base_config = config_file.unwrap_or_default();
-        
+        let base = config_file.unwrap_or_default();
+
         Self {
-            connection_string: base_config.connection_string,
-            migrations_dir: cli_migrations_dir.or(base_config.migrations_dir),
-            code_dir: base_config.code_dir,
-            seed_dir: base_config.seed_dir,
-            output_graph: base_config.output_graph,
-            development_mode: base_config.development_mode,
-            emit_notify_events: base_config.emit_notify_events,
-            check_plpgsql: base_config.check_plpgsql,
-            tls: base_config.tls,
-            template: base_config.template,
-            profiles: base_config.profiles,
+            migrations_dir: cli_migrations_dir.or(base.migrations_dir),
+            ..base
         }
     }
-    
+
     /// Apply development mode settings from CLI
     pub fn with_dev_mode(mut self, dev_mode: bool) -> Self {
         if dev_mode {
@@ -253,13 +230,10 @@ impl PgmgConfig {
             migrations_dir: Some(PathBuf::from("migrations")),
             code_dir: Some(PathBuf::from("sql")),
             seed_dir: Some(PathBuf::from("seeds")),
-            output_graph: None,
             development_mode: Some(false),
             emit_notify_events: Some(false),
             check_plpgsql: Some(false),
-            tls: None,
-            template: None,
-            profiles: None,
+            ..Default::default()
         };
         
         let content = toml::to_string_pretty(&sample_config)? + SAMPLE_TEMPLATE_SECTIONS;
@@ -317,24 +291,6 @@ impl PgmgConfig {
                 Err(format!("Seed file of profile '{profile}' not found: {}", path.display()).into())
             }
         }).collect()
-    }
-}
-
-impl Default for PgmgConfig {
-    fn default() -> Self {
-        Self {
-            connection_string: None,
-            migrations_dir: None,
-            code_dir: None,
-            seed_dir: None,
-            output_graph: None,
-            development_mode: None,
-            emit_notify_events: None,
-            check_plpgsql: None,
-            tls: None,
-            template: None,
-            profiles: None,
-        }
     }
 }
 

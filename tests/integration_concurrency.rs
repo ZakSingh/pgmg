@@ -6,7 +6,6 @@ use pgmg::commands::apply::execute_apply;
 use pgmg::db::{AdvisoryLockManager, AdvisoryLockError, connect_with_url};
 use tempfile::TempDir;
 use testcontainers::runners::AsyncRunner;
-use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 mod common;

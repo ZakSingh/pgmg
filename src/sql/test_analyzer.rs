@@ -45,10 +45,6 @@ impl TestDependencyMap {
         affected_tests.into_iter().collect()
     }
     
-    /// Get dependencies for a specific test file
-    pub fn get_test_dependencies(&self, test_path: &Path) -> Option<&Dependencies> {
-        self.tests.get(test_path)
-    }
 }
 
 /// Analyze a single test file to extract its dependencies

@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 use thiserror::Error;
-use std::env;
 
 /// Main error type for pgmg
 #[derive(Error, Debug)]
@@ -210,62 +209,6 @@ impl From<Box<dyn std::error::Error + Send + Sync>> for PgmgError {
 
 /// Result type alias for pgmg operations
 pub type Result<T> = std::result::Result<T, PgmgError>;
-
-/// Helper trait for adding context to errors
-pub trait ErrorContext<T> {
-    /// Add context about which file caused the error
-    fn file_context(self, path: impl Into<PathBuf>) -> Result<T>;
-    
-    /// Add context about which SQL object caused the error
-    fn object_context(self, object_type: &str, object_name: &str) -> Result<T>;
-    
-    /// Add context about which migration caused the error
-    fn migration_context(self, migration_name: &str) -> Result<T>;
-}
-
-impl<T, E> ErrorContext<T> for std::result::Result<T, E>
-where
-    E: Into<PgmgError>,
-{
-    fn file_context(self, path: impl Into<PathBuf>) -> Result<T> {
-        self.map_err(|e| {
-            let mut err = e.into();
-            // Update file path if it's a file-related error
-            match &mut err {
-                PgmgError::SqlParse { file, .. } => *file = path.into(),
-                PgmgError::InvalidSql { file, .. } => *file = path.into(),
-                PgmgError::FileRead { path: p, .. } => *p = path.into(),
-                PgmgError::FileWrite { path: p, .. } => *p = path.into(),
-                _ => {}
-            }
-            err
-        })
-    }
-    
-    fn object_context(self, object_type: &str, object_name: &str) -> Result<T> {
-        self.map_err(|e| {
-            let err = e.into();
-            match err {
-                PgmgError::Other(msg) => PgmgError::Other(
-                    format!("Error processing {} '{}': {}", object_type, object_name, msg)
-                ),
-                _ => err,
-            }
-        })
-    }
-    
-    fn migration_context(self, migration_name: &str) -> Result<T> {
-        self.map_err(|e| {
-            let err = e.into();
-            match err {
-                PgmgError::Other(msg) => PgmgError::Other(
-                    format!("Error in migration '{}': {}", migration_name, msg)
-                ),
-                _ => err,
-            }
-        })
-    }
-}
 
 /// Helper function to format error with all its causes
 pub fn format_error_chain(err: &PgmgError) -> String {
@@ -500,71 +443,6 @@ mod tests {
     }
 }
 
-/// A RAII guard for safely changing the current working directory
-/// This ensures the directory is always restored when the guard is dropped
-pub struct DirectoryGuard {
-    original_dir: PathBuf,
-    changed: bool,
-}
-
-impl DirectoryGuard {
-    /// Change to a new directory, saving the current directory for restoration
-    pub fn change_to(new_dir: impl Into<PathBuf>) -> Result<Self> {
-        let new_path = new_dir.into();
-        
-        // Get the current directory before changing
-        let original_dir = env::current_dir()
-            .map_err(|e| PgmgError::DirectoryChange {
-                path: new_path.clone(),
-                message: format!("Failed to get current directory: {}", e),
-            })?;
-        
-        // Change to the new directory
-        env::set_current_dir(&new_path)
-            .map_err(|e| PgmgError::DirectoryChange {
-                path: new_path,
-                message: format!("Failed to change directory: {}", e),
-            })?;
-        
-        Ok(Self {
-            original_dir,
-            changed: true,
-        })
-    }
-    
-    /// Get the original directory that will be restored
-    pub fn original_dir(&self) -> &PathBuf {
-        &self.original_dir
-    }
-    
-    /// Manually restore the original directory
-    /// This is automatically called on Drop, but can be called explicitly for error handling
-    pub fn restore(mut self) -> Result<()> {
-        if self.changed {
-            env::set_current_dir(&self.original_dir)
-                .map_err(|e| PgmgError::DirectoryRestore(format!(
-                    "Failed to restore directory to {}: {}", 
-                    self.original_dir.display(), 
-                    e
-                )))?;
-            self.changed = false;
-        }
-        Ok(())
-    }
-}
-
-impl Drop for DirectoryGuard {
-    fn drop(&mut self) {
-        if self.changed {
-            if let Err(e) = env::set_current_dir(&self.original_dir) {
-                tracing::warn!("Failed to restore directory to {}: {}", 
-                         self.original_dir.display(), e);
-                // We can't return an error from Drop, so we just log the issue
-            }
-        }
-    }
-}
-
 /// Serializes tests that read or mutate the process-global current directory.
 /// cwd is shared by every thread, so such tests race under the default
 /// parallel test runner; each one must hold this lock for its full body.
@@ -576,59 +454,4 @@ pub(crate) static CWD_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(()
 #[cfg(test)]
 pub(crate) fn lock_cwd_for_test() -> std::sync::MutexGuard<'static, ()> {
     CWD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-#[cfg(test)]
-mod directory_guard_tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn test_directory_guard_restores_on_drop() {
-        let _cwd = lock_cwd_for_test();
-        let original = env::current_dir().unwrap().canonicalize().unwrap();
-        let temp_dir = tempdir().unwrap();
-        let temp_path = temp_dir.path().canonicalize().unwrap();
-        
-        {
-            let _guard = DirectoryGuard::change_to(&temp_path).unwrap();
-            assert_eq!(env::current_dir().unwrap().canonicalize().unwrap(), temp_path);
-        } // guard is dropped here
-        
-        assert_eq!(env::current_dir().unwrap().canonicalize().unwrap(), original);
-        
-        // Keep temp_dir alive until end of test
-        drop(temp_dir);
-    }
-    
-    #[test]
-    fn test_directory_guard_manual_restore() {
-        let _cwd = lock_cwd_for_test();
-        let original = env::current_dir().unwrap().canonicalize().unwrap();
-        let temp_dir = tempdir().unwrap();
-        let temp_path = temp_dir.path().canonicalize().unwrap();
-        
-        let guard = DirectoryGuard::change_to(&temp_path).unwrap();
-        assert_eq!(env::current_dir().unwrap().canonicalize().unwrap(), temp_path);
-        
-        guard.restore().unwrap();
-        assert_eq!(env::current_dir().unwrap().canonicalize().unwrap(), original);
-        
-        // Keep temp_dir alive until end of test
-        drop(temp_dir);
-    }
-    
-    #[test]
-    fn test_directory_guard_original_dir() {
-        let _cwd = lock_cwd_for_test();
-        let original = env::current_dir().unwrap();
-        let temp_dir = tempdir().unwrap();
-        let temp_path = temp_dir.path().to_path_buf();
-        
-        let guard = DirectoryGuard::change_to(&temp_path).unwrap();
-        assert_eq!(guard.original_dir(), &original);
-        
-        // Keep temp_dir alive until end of test
-        drop(temp_dir);
-    }
 }

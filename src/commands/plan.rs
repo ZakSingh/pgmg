@@ -849,20 +849,6 @@ async fn detect_object_changes(
     Ok(changes)
 }
 
-/// Parse comment qualified name to extract parent object information
-#[allow(dead_code)]
-fn parse_comment_parent(comment_name: &str) -> Option<(String, String)> {
-    // Comments have format: "object_type:object_name"
-    // e.g., "function:api.create_task()", "table:users", "column:users.id"
-    if let Some(colon_pos) = comment_name.find(':') {
-        let object_type = &comment_name[..colon_pos];
-        let object_name = &comment_name[colon_pos + 1..];
-        Some((object_type.to_string(), object_name.to_string()))
-    } else {
-        None
-    }
-}
-
 /// Extract comment text from DDL statement
 fn extract_comment_text(ddl: &str) -> Option<String> {
     // Look for IS 'comment text' pattern
@@ -1162,21 +1148,7 @@ fn print_associated_comments(
     parent_object: &SqlObject
 ) {
     // Build expected comment name patterns
-    let object_type_str = match parent_object.object_type {
-        ObjectType::Table => "table",
-        ObjectType::View => "view",
-        ObjectType::MaterializedView => "materialized_view",
-        ObjectType::Function => "function",
-        ObjectType::Procedure => "procedure",
-        ObjectType::Type => "type",
-        ObjectType::Domain => "domain",
-        ObjectType::Index => "index",
-        ObjectType::Trigger => "trigger",
-        ObjectType::Comment => "comment",
-        ObjectType::CronJob => "cron_job",
-        ObjectType::Aggregate => "aggregate",
-        ObjectType::Operator => "operator",
-    };
+    let object_type_str = parent_object.object_type.state_name();
     
     let parent_name = format_qualified_name(&parent_object.qualified_name);
 
@@ -1235,44 +1207,4 @@ fn print_associated_comments(
             }
         }
     }
-}
-
-/// Quick check for pending changes without building full plan
-/// Returns (has_changes, change_count)
-pub async fn check_for_pending_changes(
-    migrations_dir: Option<PathBuf>,
-    code_dir: Option<PathBuf>,
-    connection_string: String,
-) -> Result<(bool, usize), Box<dyn std::error::Error + Send + Sync>> {
-    // Connect to database
-    let (client, connection) = connect_with_url(&connection_string).await?;
-    
-    // Spawn connection handler
-    connection.spawn();
-
-    // Initialize state tracking
-    let state_manager = StateManager::new(&client);
-    state_manager.initialize().await?;
-
-    let mut change_count = 0;
-
-    // Check for new migrations
-    if let Some(migrations_dir) = &migrations_dir {
-        let new_migrations = check_new_migrations(
-            migrations_dir, 
-            &state_manager
-        ).await?;
-        change_count += new_migrations.len();
-    }
-
-    // Check for object changes
-    if let Some(code_dir) = &code_dir {
-        let builtin_catalog = BuiltinCatalog::from_database(&client).await?;
-        let file_objects = scan_sql_files(code_dir, &builtin_catalog).await?;
-        let db_objects = state_manager.get_tracked_objects().await?;
-        let object_changes = detect_object_changes(&file_objects, &db_objects).await?;
-        change_count += object_changes.len();
-    }
-
-    Ok((change_count > 0, change_count))
 }

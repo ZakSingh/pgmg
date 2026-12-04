@@ -587,12 +587,11 @@ async fn build_into(
     let mut apply_config = config.clone();
     apply_config.connection_string = Some(url.clone());
     apply_config.development_mode = Some(false);
-    let applied = crate::commands::apply::execute_apply_with_test_mode(
+    let applied = crate::commands::apply::execute_apply_to_template(
         config.migrations_dir.clone(),
         config.code_dir.clone(),
         url.clone(),
         &apply_config,
-        true,
     ).await.map_err(|e| apply_failure(&parent, &e.to_string()))?;
     if !applied.errors.is_empty() {
         return Err(apply_failure(&parent, &applied.errors.join("\n")));

@@ -12,6 +12,7 @@ use crate::plpgsql_check::{check_modified_functions, check_soft_dependent_functi
 use crate::error::format_postgres_error_with_details;
 use tracing::{info, warn, debug, error};
 use tokio_postgres::GenericClient;
+use crate::db::state::{store_object_dependencies, update_object_hash};
 use tokio_postgres::error::SqlState;
 
 #[cfg(feature = "cli")]
@@ -80,18 +81,35 @@ pub async fn execute_apply(
     connection_string: String,
     config: &PgmgConfig,
 ) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
-    execute_apply_with_test_mode(migrations_dir, code_dir, connection_string, config, false).await
+    execute_apply_with_lock_management(migrations_dir, code_dir, connection_string, config, ApplyTarget::Database).await
 }
 
-/// Execute apply with test mode support
-pub async fn execute_apply_with_test_mode(
+/// Apply to a template database being built: see `ApplyTarget::Template`.
+pub(crate) async fn execute_apply_to_template(
     migrations_dir: Option<PathBuf>,
     code_dir: Option<PathBuf>,
     connection_string: String,
     config: &PgmgConfig,
-    test_mode: bool,
 ) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
-    execute_apply_with_lock_management(migrations_dir, code_dir, connection_string, config, test_mode).await
+    execute_apply_with_lock_management(migrations_dir, code_dir, connection_string, config, ApplyTarget::Template).await
+}
+
+/// What an apply is run against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApplyTarget {
+    /// A database someone uses: transactional once it has state, and reported
+    /// as it goes.
+    Database,
+    /// A template database being built, which is thrown away if the apply
+    /// fails: each statement commits on its own, progress is not reported, and
+    /// the extensions the configuration names are left out.
+    Template,
+}
+
+impl ApplyTarget {
+    fn is_template(self) -> bool {
+        self == ApplyTarget::Template
+    }
 }
 
 /// Library-friendly version of execute_apply
@@ -145,7 +163,7 @@ pub async fn apply_migrations_with_options(
         code_dir,
         connection_string,
         config,
-        false, // test_mode = false for normal apply
+        ApplyTarget::Database,
     ).instrument(span).await?;
     
     // Log summary information
@@ -199,7 +217,7 @@ async fn execute_apply_with_lock_management(
     code_dir: Option<PathBuf>,
     connection_string: String,
     config: &PgmgConfig,
-    test_mode: bool,
+    target: ApplyTarget,
 ) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     // Parse base config from URL
     let mut db_config = DatabaseConfig::from_url(&connection_string)?;
@@ -215,8 +233,7 @@ async fn execute_apply_with_lock_management(
     // Spawn connection handler
     connection.spawn();
 
-    // Pass test_mode through to the inner function
-    execute_apply_inner(client, migrations_dir, code_dir, connection_string, config, test_mode).await
+    execute_apply_inner(client, migrations_dir, code_dir, connection_string, config, target).await
 }
 
 async fn execute_apply_inner(
@@ -225,7 +242,7 @@ async fn execute_apply_inner(
     code_dir: Option<PathBuf>,
     connection_string: String,
     config: &PgmgConfig,
-    test_mode: bool,
+    target: ApplyTarget,
 ) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
 
     // Acquire advisory lock to prevent concurrent apply operations
@@ -256,7 +273,7 @@ async fn execute_apply_inner(
         connection_string,
         config,
         &mut client,
-        test_mode,
+        target,
     ).await;
 
     // Always attempt to release the lock
@@ -276,7 +293,7 @@ async fn execute_apply_internal(
     connection_string: String,
     config: &PgmgConfig,
     client: &mut tokio_postgres::Client,
-    test_mode: bool,
+    target: ApplyTarget,
 ) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
 
     // Initialize state tracking
@@ -329,7 +346,7 @@ async fn execute_apply_internal(
         &code_dir,
         config,
         client,
-        test_mode,
+        target,
         &plan_result,
         &mut apply_result,
     ).await {
@@ -348,7 +365,7 @@ async fn apply_planned_changes(
     code_dir: &Option<PathBuf>,
     config: &PgmgConfig,
     client: &mut tokio_postgres::Client,
-    test_mode: bool,
+    target: ApplyTarget,
     plan_result: &PlanResult,
     apply_result: &mut ApplyResult,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -357,9 +374,9 @@ async fn apply_planned_changes(
     // This allows ALTER TYPE ADD VALUE and other non-transactional DDL
     let state_manager = StateManager::new(client);
     let is_fresh_build = state_manager.is_empty().await?;
-    let use_transaction = !test_mode && !is_fresh_build;
+    let use_transaction = !target.is_template() && !is_fresh_build;
 
-    if !test_mode {
+    if !target.is_template() {
         if use_transaction {
             debug!("Running in transactional mode (safe rollback on error)");
         } else {
@@ -416,7 +433,7 @@ async fn apply_planned_changes(
         let mut attempt = 1;
         loop {
             let error = match apply_in_transaction(client, apply_result, plan_result,
-                                                   migrations_dir, code_dir, config, test_mode,
+                                                   migrations_dir, code_dir, config, target,
                                                    &pre_committed_enum_stmts).await {
                 Ok(()) => break,
                 Err(error) => error,
@@ -438,14 +455,14 @@ async fn apply_planned_changes(
             tokio::time::sleep(DEADLOCK_RETRY_PAUSE * attempt).await;
             attempt += 1;
         }
-        print_apply_success_message(apply_result, test_mode);
+        print_apply_success_message(apply_result, target);
     } else {
         execute_all_changes(client, apply_result, plan_result,
-                           migrations_dir, code_dir, config, test_mode,
+                           migrations_dir, code_dir, config, target,
                            &pre_committed_enum_stmts).await?;
         // Auto-commit mode: changes are already committed, so emit immediately.
         emit_apply_succeeded_if_changed(client, apply_result, plan_result).await;
-        print_apply_success_message(apply_result, test_mode);
+        print_apply_success_message(apply_result, target);
     }
 
     Ok(())
@@ -460,12 +477,12 @@ async fn apply_in_transaction(
     migrations_dir: &Option<PathBuf>,
     code_dir: &Option<PathBuf>,
     config: &PgmgConfig,
-    test_mode: bool,
+    target: ApplyTarget,
     pre_committed_enum_stmts: &HashSet<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let transaction = client.transaction().await?;
     execute_all_changes(&transaction, apply_result, plan_result,
-                       migrations_dir, code_dir, config, test_mode,
+                       migrations_dir, code_dir, config, target,
                        pre_committed_enum_stmts).await?;
     // Emit the schema-changed NOTIFY inside the transaction so it is delivered
     // atomically on commit (and discarded if the commit below were to fail).
@@ -597,7 +614,7 @@ async fn execute_all_changes<C: GenericClient>(
     migrations_dir: &Option<PathBuf>,
     _code_dir: &Option<PathBuf>,
     config: &PgmgConfig,
-    test_mode: bool,
+    target: ApplyTarget,
     pre_committed_enum_stmts: &HashSet<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Step 2.5: Pre-drop managed objects if there are migrations
@@ -616,7 +633,7 @@ async fn execute_all_changes<C: GenericClient>(
             .collect();
 
         if !all_to_drop.is_empty() {
-            if !test_mode {
+            if !target.is_template() {
                 info!(count = all_to_drop.len(), "Dropping objects for update/delete");
             }
 
@@ -639,7 +656,7 @@ async fn execute_all_changes<C: GenericClient>(
                                     state_object_name(&object.object_type, &object.qualified_name, object.trigger_table.as_ref())
                                 ));
 
-                                if !test_mode {
+                                if !target.is_template() {
                                     info!(
                                         object_type = %format!("{:?}", object.object_type).to_lowercase(),
                                         object_name = %format_object_name(object),
@@ -650,7 +667,7 @@ async fn execute_all_changes<C: GenericClient>(
                             Err(e) => {
                                 let error_msg = format_db_error_details(&e);
                                 apply_result.errors.push(format!("Failed to pre-drop {} for update: {}", format_object_name(object), error_msg));
-                                if !test_mode {
+                                if !target.is_template() {
                                     error!(
                                         object_name = %format_object_name(object),
                                         error = %error_msg,
@@ -668,7 +685,7 @@ async fn execute_all_changes<C: GenericClient>(
                                 pre_dropped_objects.insert(format!("{:?}:{}", object_type, object_name));
                                 apply_result.objects_deleted.push(object_name.clone());
 
-                                if !test_mode {
+                                if !target.is_template() {
                                     info!(
                                         object_type = %format!("{:?}", object_type).to_lowercase(),
                                         object_name = %object_name,
@@ -679,7 +696,7 @@ async fn execute_all_changes<C: GenericClient>(
                             Err(e) => {
                                 let error_msg = format_db_error_details(&e);
                                 apply_result.errors.push(format!("Failed to delete {}: {}", object_name, error_msg));
-                                if !test_mode {
+                                if !target.is_template() {
                                     error!(
                                         object_name = %object_name,
                                         error = %error_msg,
@@ -694,7 +711,7 @@ async fn execute_all_changes<C: GenericClient>(
                 }
             }
 
-            if !test_mode {
+            if !target.is_template() {
                 debug!("Pre-drop phase completed");
             }
         }
@@ -706,16 +723,16 @@ async fn execute_all_changes<C: GenericClient>(
 
     // Step 3: Apply migrations first (they need to be applied in order)
     if !plan_result.new_migrations.is_empty() {
-        if !test_mode {
+        if !target.is_template() {
             info!(count = plan_result.new_migrations.len(), "Applying new migrations");
         }
         
         if let Some(ref migrations_dir) = migrations_dir {
             for migration_name in &plan_result.new_migrations {
-                match apply_migration(client, migrations_dir, migration_name, skipped_extensions(config, test_mode), pre_committed_enum_stmts).await {
+                match apply_migration(client, migrations_dir, migration_name, skipped_extensions(config, target), pre_committed_enum_stmts).await {
                     Ok(_) => {
                         apply_result.migrations_applied.push(migration_name.clone());
-                        if !test_mode {
+                        if !target.is_template() {
                             info!(migration = %migration_name, "Applied migration");
                         }
                     }
@@ -745,7 +762,7 @@ async fn execute_all_changes<C: GenericClient>(
     
     // Step 4: Apply object changes based on dependency order
     if !plan_result.changes.is_empty() {
-        if !test_mode {
+        if !target.is_template() {
             info!(count = plan_result.changes.len(), "Applying object changes");
         }
         
@@ -777,7 +794,7 @@ async fn execute_all_changes<C: GenericClient>(
 
         // Phase 2: Create new objects and recreate updated objects (in dependency order)
         if !transaction_aborted && (creates.len() + updates.len() > 0) {
-            if !test_mode {
+            if !target.is_template() {
                 debug!("Phase 2: Creating objects");
             }
             
@@ -813,14 +830,14 @@ async fn execute_all_changes<C: GenericClient>(
             for (object, is_update, in_place) in all_creates {
                 if transaction_aborted { break; }
                 
-                match apply_create_object(client, object, config, test_mode, in_place).await {
+                match apply_create_object(client, object, config, target, in_place).await {
                     Ok(_) => {
                         // Track modified objects for plpgsql_check
                         modified_objects.push(object);
 
                         if is_update {
                             apply_result.objects_updated.push(format_object_name(object));
-                            if !test_mode {
+                            if !target.is_template() {
                                 info!(
                                     object_type = %format!("{:?}", object.object_type).to_lowercase(),
                                     object_name = %format_object_name(object),
@@ -830,7 +847,7 @@ async fn execute_all_changes<C: GenericClient>(
                             }
                         } else {
                             apply_result.objects_created.push(format_object_name(object));
-                            if !test_mode {
+                            if !target.is_template() {
                                 info!(
                                     object_type = %format!("{:?}", object.object_type).to_lowercase(),
                                     object_name = %format_object_name(object),
@@ -1074,10 +1091,10 @@ async fn apply_create_object<C: GenericClient>(
     client: &C,
     object: &SqlObject,
     config: &PgmgConfig,
-    test_mode: bool,
+    target: ApplyTarget,
     in_place: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if names_skipped_extension(&object.ddl_statement, skipped_extensions(config, test_mode)) {
+    if names_skipped_extension(&object.ddl_statement, skipped_extensions(config, target)) {
         debug!("Skipping extension object in a template: {}", object.qualified_name.name);
         return Ok(());
     }
@@ -1481,127 +1498,13 @@ fn generate_drop_statement(object_type: &ObjectType, qualified_name: &crate::sql
     }
 }
 
-fn object_type_str(object_type: &ObjectType) -> &'static str {
-    match object_type {
-        ObjectType::Table => "table",
-        ObjectType::View => "view",
-        ObjectType::MaterializedView => "materialized_view",
-        ObjectType::Function => "function",
-        ObjectType::Procedure => "procedure",
-        ObjectType::Type => "type",
-        ObjectType::Domain => "domain",
-        ObjectType::Index => "index",
-        ObjectType::Trigger => "trigger",
-        ObjectType::Comment => "comment",
-        ObjectType::CronJob => "cron_job",
-        ObjectType::Aggregate => "aggregate",
-        ObjectType::Operator => "operator",
-    }
-}
-
-async fn update_object_hash<C: GenericClient>(
-    client: &C,
-    object_type: &ObjectType,
-    object_name: &crate::sql::QualifiedIdent,
-    trigger_table: Option<&crate::sql::QualifiedIdent>,
-    ddl_hash: &str,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let object_type_str = object_type_str(object_type);
-    let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-    client.execute(
-        r#"
-        INSERT INTO pgmg.pgmg_state (object_type, object_name, ddl_hash) 
-        VALUES ($1, $2, $3)
-        ON CONFLICT (object_type, object_name) 
-        DO UPDATE SET ddl_hash = $3, last_applied = NOW()
-        "#,
-        &[&object_type_str, &qualified_name, &ddl_hash],
-    ).await?;
-
-    Ok(())
-}
-
-async fn store_object_dependencies<C: GenericClient>(
-    client: &C,
-    object_type: &ObjectType,
-    object_name: &crate::sql::QualifiedIdent,
-    trigger_table: Option<&crate::sql::QualifiedIdent>,
-    dependencies: &crate::sql::Dependencies,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let object_type_str = object_type_str(object_type);
-    let qualified_name = state_object_name(object_type, object_name, trigger_table);
-
-    // First, remove existing dependencies for this object
-    client.execute(
-        "DELETE FROM pgmg.pgmg_dependencies WHERE dependent_type = $1 AND dependent_name = $2",
-        &[&object_type_str, &qualified_name],
-    ).await?;
-    
-    // Store relation dependencies
-    for dep in &dependencies.relations {
-        let dep_qualified = match &dep.schema {
-            Some(schema) => format!("{}.{}", schema, dep.name),
-            None => dep.name.clone(),
-        };
-        // Relations could be tables, views, or materialized views - we store as generic "relation"
-        client.execute(
-            r#"
-            INSERT INTO pgmg.pgmg_dependencies 
-            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-            VALUES ($1, $2, 'relation', $3, 'hard')
-            "#,
-            &[&object_type_str, &qualified_name, &dep_qualified],
-        ).await?;
-    }
-    
-    // Store function dependencies
-    for dep in &dependencies.functions {
-        let dep_qualified = match &dep.schema {
-            Some(schema) => format!("{}.{}", schema, dep.name),
-            None => dep.name.clone(),
-        };
-        // Determine dependency kind based on dependent object type
-        let dep_kind = match object_type {
-            ObjectType::Function | ObjectType::Procedure => "soft",
-            _ => "hard",
-        };
-        client.execute(
-            r#"
-            INSERT INTO pgmg.pgmg_dependencies 
-            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-            VALUES ($1, $2, 'function', $3, $4)
-            "#,
-            &[&object_type_str, &qualified_name, &dep_qualified, &dep_kind],
-        ).await?;
-    }
-    
-    // Store type dependencies
-    for dep in &dependencies.types {
-        let dep_qualified = match &dep.schema {
-            Some(schema) => format!("{}.{}", schema, dep.name),
-            None => dep.name.clone(),
-        };
-        client.execute(
-            r#"
-            INSERT INTO pgmg.pgmg_dependencies 
-            (dependent_type, dependent_name, dependency_type, dependency_name, dependency_kind)
-            VALUES ($1, $2, 'type', $3, 'hard')
-            "#,
-            &[&object_type_str, &qualified_name, &dep_qualified],
-        ).await?;
-    }
-    
-    Ok(())
-}
-
 async fn remove_object_from_state<C: GenericClient>(
     client: &C,
     object_type: &ObjectType,
     object_name: &crate::sql::QualifiedIdent,
     trigger_table: Option<&crate::sql::QualifiedIdent>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let object_type_str = object_type_str(object_type);
+    let object_type_str = object_type.state_name();
     let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
     client.execute(
@@ -1773,8 +1676,8 @@ async fn get_object_oid<C: GenericClient>(
 }
 
 /// Print the appropriate success message based on SQL and plpgsql_check results
-fn print_apply_success_message(result: &ApplyResult, test_mode: bool) {
-    if test_mode {
+fn print_apply_success_message(result: &ApplyResult, target: ApplyTarget) {
+    if target.is_template() {
         return; // Don't print success messages in test mode
     }
 
@@ -1953,9 +1856,9 @@ async fn is_aws_rds<C: GenericClient>(client: &C) -> bool {
 /// The extensions whose statements this apply leaves out: those the
 /// configuration lists under `[template] skip_extensions`, when building a
 /// template database, and none otherwise.
-fn skipped_extensions(config: &PgmgConfig, test_mode: bool) -> &[String] {
+fn skipped_extensions(config: &PgmgConfig, target: ApplyTarget) -> &[String] {
     match &config.template {
-        Some(template) if test_mode => &template.skip_extensions,
+        Some(template) if target.is_template() => &template.skip_extensions,
         _ => &[],
     }
 }

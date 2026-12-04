@@ -30,8 +30,6 @@ pub mod logging;
 #[cfg(feature = "engine")]
 pub mod plpgsql_check;
 #[cfg(feature = "engine")]
-pub mod output;
-#[cfg(feature = "engine")]
 pub mod style;
 
 pub use severity::{Severity, SeverityCounts};
@@ -50,7 +48,7 @@ pub use db::{Template, TemplateOutcome, CloneOptions, TemplateInfo, TestDatabase
 #[cfg(feature = "engine")]
 pub use config::PgmgConfig;
 #[cfg(feature = "engine")]
-pub use error::{PgmgError, Result, ErrorContext};
+pub use error::{PgmgError, Result};
 
 // Re-export library-friendly command functions
 #[cfg(feature = "engine")]
