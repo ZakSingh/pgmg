@@ -50,6 +50,13 @@ pub struct TemplateSection {
     /// extension's schema)
     pub prelude: Option<PathBuf>,
 
+    /// Extensions a template is built without: statements that create or
+    /// comment on one are skipped. For an extension that cannot be installed
+    /// in a template, such as pg_cron outside `cron.database_name`; the
+    /// prelude is where a stand-in for what it provides goes.
+    #[serde(default)]
+    pub skip_extensions: Vec<String>,
+
     /// How many templates of one profile to keep (default 3); older ones that
     /// no test run is using are dropped
     pub keep: Option<usize>,
@@ -90,6 +97,7 @@ const SAMPLE_TEMPLATE_SECTIONS: &str = r#"
 # (see "Template Databases" in the README).
 # [template]
 # prelude = "sql/test_prelude.sql"   # run in a new template before the migrations
+# skip_extensions = ["pg_cron"]      # extensions a template is built without
 # keep = 3                           # templates kept per profile
 # clone_strategy = "file_copy"       # STRATEGY of the cloning CREATE DATABASE
 # clone_tablespace = "fast_disk"

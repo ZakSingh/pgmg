@@ -227,6 +227,7 @@ server, is always exact.
 ```toml
 [template]
 prelude = "sql/test_prelude.sql"   # run in a new template before the migrations
+skip_extensions = ["pg_cron"]      # extensions a template is built without
 keep = 3                           # templates kept per profile
 clone_strategy = "file_copy"       # STRATEGY of the cloning CREATE DATABASE (PostgreSQL 15+)
 clone_tablespace = "fast_disk"
@@ -235,9 +236,10 @@ clone_tablespace = "fast_disk"
 seeds = ["01_catalog.sql", "02_rates.sql"]   # relative to seed_dir, in order
 ```
 
-pg_cron can only be installed in the database `cron.database_name` names, so
-statements that create or comment on that extension are skipped when a template
-is built. Everything else runs as written: if the SQL calls `cron.schedule` or
+Some extensions cannot be installed in a template: pg_cron installs only in
+the database `cron.database_name` names. List one under `skip_extensions` and
+the statements that create or comment on it are left out when a template is
+built. Everything else runs as written: if the SQL calls `cron.schedule` or
 reads `cron.job`, the prelude is where a stand-in for them goes.
 
 The profile `schema` is built in and has no seed files. A seed file's data

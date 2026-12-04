@@ -76,7 +76,10 @@ impl Fingerprint {
         let mut base = Sha256::new();
         base.update(FORMAT.to_le_bytes());
         if let Some(prelude) = prelude_path(config) {
-            base.update(fs::read(prelude).map_err(|e| format!("Cannot read prelude {}: {e}", prelude.display()))?);
+            hash_named(&mut base, "prelude", &fs::read(prelude).map_err(|e| format!("Cannot read prelude {}: {e}", prelude.display()))?);
+        }
+        for extension in config.template.iter().flat_map(|template| &template.skip_extensions) {
+            hash_named(&mut base, "skip_extension", extension.as_bytes());
         }
 
         let mut migration_chain = vec![hex(Sha256::new())];
@@ -808,6 +811,11 @@ mod tests {
         let parent = Fingerprint::compute(&config, SCHEMA_PROFILE).unwrap().metadata(SCHEMA_PROFILE);
 
         fs::write(&prelude, "create schema cron; create table cron.job ();").unwrap();
+        assert!(!Fingerprint::compute(&config, SCHEMA_PROFILE).unwrap().can_derive_from(&parent));
+
+        fs::write(&prelude, "create schema cron;").unwrap();
+        assert!(Fingerprint::compute(&config, SCHEMA_PROFILE).unwrap().can_derive_from(&parent));
+        config.template.as_mut().unwrap().skip_extensions = vec!["pg_cron".to_string()];
         assert!(!Fingerprint::compute(&config, SCHEMA_PROFILE).unwrap().can_derive_from(&parent));
     }
 

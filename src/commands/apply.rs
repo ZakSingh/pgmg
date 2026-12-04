@@ -712,7 +712,7 @@ async fn execute_all_changes<C: GenericClient>(
         
         if let Some(ref migrations_dir) = migrations_dir {
             for migration_name in &plan_result.new_migrations {
-                match apply_migration(client, migrations_dir, migration_name, test_mode, pre_committed_enum_stmts).await {
+                match apply_migration(client, migrations_dir, migration_name, skipped_extensions(config, test_mode), pre_committed_enum_stmts).await {
                     Ok(_) => {
                         apply_result.migrations_applied.push(migration_name.clone());
                         if !test_mode {
@@ -995,7 +995,7 @@ async fn apply_migration<C: GenericClient>(
     client: &C,
     migrations_dir: &PathBuf,
     migration_name: &str,
-    test_mode: bool,
+    skip_extensions: &[String],
     pre_committed_enum_stmts: &HashSet<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let migration_path = migrations_dir.join(format!("{}.sql", migration_name));
@@ -1012,9 +1012,8 @@ async fn apply_migration<C: GenericClient>(
     
     for (idx, statement) in statements.iter().enumerate() {
         if !statement.sql.trim().is_empty() {
-            // Skip pg_cron related statements in test mode
-            if test_mode && should_skip_in_test_mode(&statement.sql) {
-                debug!("Skipping pg_cron extension statement in test mode: {}", statement.sql.lines().next().unwrap_or(""));
+            if names_skipped_extension(&statement.sql, skip_extensions) {
+                debug!("Skipping extension statement in a template: {}", statement.sql.lines().next().unwrap_or(""));
                 continue;
             }
             
@@ -1078,9 +1077,8 @@ async fn apply_create_object<C: GenericClient>(
     test_mode: bool,
     in_place: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Skip pg_cron related objects in test mode
-    if test_mode && should_skip_in_test_mode(&object.ddl_statement) {
-        debug!("Skipping pg_cron extension object in test mode: {}", object.qualified_name.name);
+    if names_skipped_extension(&object.ddl_statement, skipped_extensions(config, test_mode)) {
+        debug!("Skipping extension object in a template: {}", object.qualified_name.name);
         return Ok(());
     }
 
@@ -1952,14 +1950,40 @@ async fn is_aws_rds<C: GenericClient>(client: &C) -> bool {
     }
 }
 
-/// Whether a statement is skipped when building a test database: installing
-/// pg_cron, which PostgreSQL allows only in the database `cron.database_name`
-/// names. What the SQL then expects of a `cron` schema (`cron.schedule`,
-/// `cron.job`) is for the template prelude to stand in for.
-fn should_skip_in_test_mode(sql: &str) -> bool {
-    let sql_lower = sql.to_lowercase();
-    (sql_lower.contains("create extension") || sql_lower.contains("comment on extension"))
-        && sql_lower.contains("pg_cron")
+/// The extensions whose statements this apply leaves out: those the
+/// configuration lists under `[template] skip_extensions`, when building a
+/// template database, and none otherwise.
+fn skipped_extensions(config: &PgmgConfig, test_mode: bool) -> &[String] {
+    match &config.template {
+        Some(template) if test_mode => &template.skip_extensions,
+        _ => &[],
+    }
+}
+
+/// Whether a statement creates, or comments on, one of the named extensions.
+/// Some extensions cannot be installed in a template (pg_cron only installs in
+/// the database `cron.database_name` names), and no prelude can stand in for
+/// the `CREATE EXTENSION` itself.
+fn names_skipped_extension(sql: &str, skip_extensions: &[String]) -> bool {
+    if skip_extensions.is_empty() {
+        return false;
+    }
+    let Ok(parsed) = pg_query::parse(sql) else { return false };
+    parsed.protobuf.stmts.iter().any(|statement| {
+        let extension = match statement.stmt.as_ref().and_then(|node| node.node.as_ref()) {
+            Some(pg_query::NodeEnum::CreateExtensionStmt(create)) => Some(create.extname.as_str()),
+            Some(pg_query::NodeEnum::CommentStmt(comment))
+                if comment.objtype == pg_query::protobuf::ObjectType::ObjectExtension as i32 =>
+            {
+                match comment.object.as_ref().and_then(|object| object.node.as_ref()) {
+                    Some(pg_query::NodeEnum::String(name)) => Some(name.sval.as_str()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        extension.is_some_and(|name| skip_extensions.iter().any(|skipped| skipped.eq_ignore_ascii_case(name)))
+    })
 }
 
 /// Check if a SQL statement is related to plpgsql_check and should be skipped on RDS
@@ -2022,3 +2046,18 @@ fn order_changes_by_deletion<'a>(
     }
 }
 
+#[cfg(test)]
+mod skip_extension_tests {
+    use super::names_skipped_extension;
+
+    #[test]
+    fn only_statements_about_a_listed_extension_are_skipped() {
+        let skip = vec!["pg_cron".to_string()];
+        assert!(names_skipped_extension("create extension if not exists pg_cron with schema pg_catalog", &skip));
+        assert!(names_skipped_extension("COMMENT ON EXTENSION pg_cron IS 'Job scheduler'", &skip));
+        assert!(!names_skipped_extension("create extension if not exists pgcrypto", &skip));
+        assert!(!names_skipped_extension("select cron.schedule('job', '* * * * *', 'select 1')", &skip));
+        assert!(!names_skipped_extension("comment on function f() is 'installs pg_cron jobs; see create extension'", &skip));
+        assert!(!names_skipped_extension("create extension pg_cron", &[]));
+    }
+}
