@@ -1,5 +1,4 @@
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 use tokio_postgres::Client;
 use tracing::{debug, info, warn};
@@ -114,18 +113,19 @@ impl Drop for AdvisoryLockManager {
     }
 }
 
-/// Generate a consistent lock key from the connection string
+/// Generate a consistent lock key from the connection string.
+///
+/// Every pgmg that applies to a database must arrive at the same key, whatever
+/// compiler built it: the CLI and a service linking the library are built
+/// apart. So the key is a SHA-256, not std's hasher, whose output is not
+/// promised to stay the same between Rust releases.
 fn generate_lock_key(connection_string: &str) -> i64 {
-    let mut hasher = DefaultHasher::new();
-    
-    // Hash the connection string components that identify the database
-    // but exclude credentials and other connection parameters
-    let normalized = normalize_connection_string(connection_string);
-    normalized.hash(&mut hasher);
-    "pgmg_apply".hash(&mut hasher);
-    
-    // Convert to i64 for PostgreSQL advisory lock
-    hasher.finish() as i64
+    // Only what identifies the database: not credentials or other parameters.
+    let mut hasher = Sha256::new();
+    hasher.update(normalize_connection_string(connection_string));
+    hasher.update(b"\0pgmg_apply");
+    let digest = hasher.finalize();
+    i64::from_le_bytes(digest[..8].try_into().expect("eight bytes"))
 }
 
 /// Normalize connection string for consistent lock key generation
@@ -166,6 +166,8 @@ pub enum AdvisoryLockError {
 mod tests {
     use super::*;
 
+    const PINNED_MYDB_KEY: i64 = 6529125679694404157;
+
     #[test]
     fn test_lock_key_generation() {
         let conn1 = "postgresql://user:pass@localhost:5432/mydb";
@@ -181,6 +183,10 @@ mod tests {
         
         // Different database should generate different key
         assert_ne!(key1, key3);
+
+        // Pinned: a key that moved would let two pgmg versions apply at once.
+        assert_eq!(key1, generate_lock_key("postgres://localhost:5432/mydb"));
+        assert_eq!(key1, PINNED_MYDB_KEY);
     }
 
     #[test]
