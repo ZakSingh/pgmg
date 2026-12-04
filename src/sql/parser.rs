@@ -55,18 +55,18 @@ impl QualifiedIdent {
     }
 }
 
-pub fn analyze_statement(sql: &str) -> Result<Dependencies, Box<dyn std::error::Error>> {
+pub fn analyze_statement(sql: &str) -> Result<Dependencies, Box<dyn std::error::Error + Send + Sync>> {
     let parse_result = pg_query::parse(sql)?;
     extract_dependencies_from_parse_result_with_sql(&parse_result.protobuf, Some(sql))
 }
 
 /// Extract dependencies from an already-parsed statement
-pub fn extract_dependencies_from_parse_result(parse_result: &pg_query::protobuf::ParseResult) -> Result<Dependencies, Box<dyn std::error::Error>> {
+pub fn extract_dependencies_from_parse_result(parse_result: &pg_query::protobuf::ParseResult) -> Result<Dependencies, Box<dyn std::error::Error + Send + Sync>> {
     extract_dependencies_from_parse_result_with_sql(parse_result, None)
 }
 
 /// Extract dependencies from an already-parsed statement, with optional original SQL for PL/pgSQL analysis
-pub fn extract_dependencies_from_parse_result_with_sql(parse_result: &pg_query::protobuf::ParseResult, original_sql: Option<&str>) -> Result<Dependencies, Box<dyn std::error::Error>> {
+pub fn extract_dependencies_from_parse_result_with_sql(parse_result: &pg_query::protobuf::ParseResult, original_sql: Option<&str>) -> Result<Dependencies, Box<dyn std::error::Error + Send + Sync>> {
     // Create a wrapper to use pg_query's built-in extraction methods
     let parsed_wrapped = pg_query::ParseResult::new(parse_result.clone(), String::new());
     
@@ -154,7 +154,7 @@ pub fn extract_dependencies_from_parse_result_with_sql(parse_result: &pg_query::
                                                 }
                                                 Err(e) => {
                                                     // Log the error but don't fail the entire analysis
-                                                    eprintln!("Warning: Failed to parse SQL function statement '{}': {}", trimmed, e);
+                                                    tracing::warn!("Failed to parse SQL function statement '{}': {}", trimmed, e);
                                                 }
                                             }
                                         }
@@ -162,7 +162,7 @@ pub fn extract_dependencies_from_parse_result_with_sql(parse_result: &pg_query::
                                 }
                                 Err(e) => {
                                     // Log the error but don't fail the entire analysis
-                                    eprintln!("Warning: Failed to split SQL function body: {}", e);
+                                    tracing::warn!("Failed to split SQL function body: {}", e);
                                 }
                             }
                         }
@@ -176,11 +176,11 @@ pub fn extract_dependencies_from_parse_result_with_sql(parse_result: &pg_query::
                                     types.extend(plpgsql_deps.types);
                                 }
                                 Err(e) => {
-                                    eprintln!("Warning: Failed to analyze PL/pgSQL function: {}", e);
+                                    tracing::warn!("Failed to analyze PL/pgSQL function: {}", e);
                                 }
                             }
                         } else {
-                            eprintln!("Warning: PL/pgSQL function body analysis requires original SQL text");
+                            tracing::warn!("PL/pgSQL function body analysis requires original SQL text");
                         }
                     }
                 }
@@ -327,7 +327,7 @@ fn extract_sql_function_body(create_func: &pg_query::protobuf::CreateFunctionStm
 }
 
 /// Split SQL body into individual statements using pg_query's parser
-fn split_sql_statements(sql_body: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+fn split_sql_statements(sql_body: &str) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
     let statements = pg_query::split_with_parser(sql_body)?;
     Ok(statements.into_iter().map(|s| s.to_string()).collect())
 }
@@ -994,7 +994,7 @@ fn extract_from_node(
     }
 }
 
-fn extract_types_from_ast(parse_result: &pg_query::protobuf::ParseResult) -> Result<Vec<QualifiedIdent>, Box<dyn std::error::Error>> {
+fn extract_types_from_ast(parse_result: &pg_query::protobuf::ParseResult) -> Result<Vec<QualifiedIdent>, Box<dyn std::error::Error + Send + Sync>> {
     let mut types = HashSet::new();
     
     for (node, _depth, _context, _has_filter_columns) in parse_result.nodes() {
@@ -1102,7 +1102,7 @@ fn extract_type_from_type_name(type_name: &pg_query::protobuf::TypeName) -> Opti
 }
 
 
-pub fn analyze_plpgsql(sql: &str) -> Result<Dependencies, Box<dyn std::error::Error>> {
+pub fn analyze_plpgsql(sql: &str) -> Result<Dependencies, Box<dyn std::error::Error + Send + Sync>> {
     let json_result = pg_query::parse_plpgsql(sql)?;
     
     
@@ -1154,7 +1154,7 @@ fn extract_dependencies_from_plpgsql_function(
     relations: &mut HashSet<QualifiedIdent>,
     functions: &mut HashSet<QualifiedIdent>,
     types: &mut HashSet<QualifiedIdent>
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Extract types from datums (variable declarations)
     if let Some(Value::Object(func_obj)) = function_json.get("PLpgSQL_function") {
         if let Some(Value::Array(datums)) = func_obj.get("datums") {

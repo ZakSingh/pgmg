@@ -9,7 +9,7 @@ pub async fn execute_run(
     file: PathBuf,
     connection_string: String,
     _config: &PgmgConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Check if file exists
     if !file.exists() {
         return Err(format!("File not found: {}", file.display()).into());
@@ -61,7 +61,7 @@ pub async fn execute_run(
 pub async fn run_sql_file(
     file: PathBuf,
     config: &PgmgConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let connection_string = config.connection_string.clone()
         .ok_or("No database connection string configured")?;
     

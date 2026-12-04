@@ -98,7 +98,7 @@ pub enum TlsConnector {
 }
 
 #[cfg(feature = "tls")]
-fn load_certs(path: &Path) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, Box<dyn std::error::Error>> {
+fn load_certs(path: &Path) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, Box<dyn std::error::Error + Send + Sync>> {
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let certs = rustls_pemfile::certs(&mut reader).collect::<Result<Vec<_>, _>>()?;
@@ -106,7 +106,7 @@ fn load_certs(path: &Path) -> Result<Vec<rustls::pki_types::CertificateDer<'stat
 }
 
 #[cfg(feature = "tls")]
-fn load_private_key(path: &Path) -> Result<rustls::pki_types::PrivateKeyDer<'static>, Box<dyn std::error::Error>> {
+fn load_private_key(path: &Path) -> Result<rustls::pki_types::PrivateKeyDer<'static>, Box<dyn std::error::Error + Send + Sync>> {
     // Try PKCS8 first
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
@@ -125,7 +125,7 @@ fn load_private_key(path: &Path) -> Result<rustls::pki_types::PrivateKeyDer<'sta
 }
 
 #[cfg(feature = "tls")]
-fn build_rustls_config(tls_config: &TlsConfig) -> Result<ClientConfig, Box<dyn std::error::Error>> {
+fn build_rustls_config(tls_config: &TlsConfig) -> Result<ClientConfig, Box<dyn std::error::Error + Send + Sync>> {
     let config = match tls_config.mode {
         TlsMode::Require => {
             // Accept any certificate for "require" mode
@@ -167,7 +167,7 @@ fn build_rustls_config(tls_config: &TlsConfig) -> Result<ClientConfig, Box<dyn s
 }
 
 /// Create a TLS connector based on the configuration
-pub fn create_tls_connector(tls_config: &TlsConfig) -> Result<TlsConnector, Box<dyn std::error::Error>> {
+pub fn create_tls_connector(tls_config: &TlsConfig) -> Result<TlsConnector, Box<dyn std::error::Error + Send + Sync>> {
     match tls_config.mode {
         TlsMode::Disable => {
             #[cfg(not(feature = "tls"))]
@@ -191,6 +191,18 @@ pub enum PgConnection {
     Rustls(Box<dyn std::any::Any + Send>),
 }
 
+/// A connection that ended with an error. The statement that was running on it,
+/// if any, fails with the same error where its caller sees it. A session the
+/// server was told to terminate is how a database dropped WITH (FORCE) sheds
+/// its connections, and nothing to warn about.
+fn log_connection_error(error: &tokio_postgres::Error) {
+    if error.code() == Some(&tokio_postgres::error::SqlState::ADMIN_SHUTDOWN) {
+        tracing::debug!("Database connection terminated by the server: {}", error);
+    } else {
+        tracing::warn!("Database connection error: {}", error);
+    }
+}
+
 impl PgConnection {
     /// Spawn the connection handler
     pub fn spawn(self) {
@@ -198,7 +210,7 @@ impl PgConnection {
             PgConnection::NoTls(conn) => {
                 tokio::spawn(async move {
                     if let Err(e) = conn.await {
-                        eprintln!("Database connection error: {}", e);
+                        log_connection_error(&e);
                     }
                 });
             }
@@ -215,7 +227,7 @@ impl PgConnection {
 pub async fn connect_with_tls(
     connection_string: &str,
     tls_config: &TlsConfig,
-) -> Result<(Client, PgConnection), Box<dyn std::error::Error>> {
+) -> Result<(Client, PgConnection), Box<dyn std::error::Error + Send + Sync>> {
     let connector = create_tls_connector(tls_config)?;
     
     match connector {
@@ -238,7 +250,7 @@ pub async fn connect_with_tls(
                         // Spawn the TLS connection handler immediately
                         tokio::spawn(async move {
                             if let Err(e) = connection.await {
-                                eprintln!("TLS connection error: {}", e);
+                                log_connection_error(&e);
                             }
                         });
                         Ok((client, PgConnection::Rustls(Box::new(()))))
@@ -254,7 +266,7 @@ pub async fn connect_with_tls(
                 // Spawn the TLS connection handler immediately
                 tokio::spawn(async move {
                     if let Err(e) = connection.await {
-                        eprintln!("TLS connection error: {}", e);
+                        log_connection_error(&e);
                     }
                 });
                 Ok((client, PgConnection::Rustls(Box::new(()))))

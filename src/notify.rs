@@ -67,7 +67,7 @@ impl ObjectLoadedNotification {
 pub async fn emit_object_loaded_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ObjectLoadedNotification,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let payload = notification.to_json()?;
 
     // PostgreSQL NOTIFY has a limit on payload size (8000 bytes)
@@ -123,7 +123,7 @@ impl ApplyInitiatedNotification {
 pub async fn emit_apply_initiated_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplyInitiatedNotification,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let payload = notification.to_json()?;
 
     // PostgreSQL NOTIFY caps the payload at 8000 bytes; this summary is tiny,
@@ -181,7 +181,7 @@ impl ApplyFailedNotification {
 pub async fn emit_apply_failed_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplyFailedNotification,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let payload = notification.to_json()?;
 
     // PostgreSQL NOTIFY caps the payload at 8000 bytes. The error string is
@@ -249,7 +249,7 @@ impl ApplySucceededNotification {
 pub async fn emit_apply_succeeded_notification<C: tokio_postgres::GenericClient>(
     client: &C,
     notification: &ApplySucceededNotification,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let payload = notification.to_json()?;
 
     // PostgreSQL NOTIFY caps the payload at 8000 bytes; this summary is tiny,

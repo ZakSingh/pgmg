@@ -57,7 +57,7 @@ impl DependencyGraph {
     pub fn build_from_objects(
         objects: &[SqlObject],
         builtin_catalog: &BuiltinCatalog
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut graph = Self::new();
 
         debug!("Building dependency graph from {} objects", objects.len());
@@ -212,7 +212,7 @@ impl DependencyGraph {
         from: ObjectRef, 
         to: ObjectRef, 
         dep_type: DependencyType
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let from_node = self.add_node(from);
         let to_node = self.add_node(to);
         
@@ -226,7 +226,7 @@ impl DependencyGraph {
     }
 
     /// Get topologically sorted order for creation (dependencies first)
-    pub fn creation_order(&self) -> Result<Vec<ObjectRef>, Box<dyn std::error::Error>> {
+    pub fn creation_order(&self) -> Result<Vec<ObjectRef>, Box<dyn std::error::Error + Send + Sync>> {
         if self.has_cycles() {
             return Err("Dependency graph has cycles".into());
         }
@@ -240,7 +240,7 @@ impl DependencyGraph {
     }
 
     /// Get reverse topological order for deletion (dependents first)
-    pub fn deletion_order(&self) -> Result<Vec<ObjectRef>, Box<dyn std::error::Error>> {
+    pub fn deletion_order(&self) -> Result<Vec<ObjectRef>, Box<dyn std::error::Error + Send + Sync>> {
         let mut creation_order = self.creation_order()?;
         creation_order.reverse();
         Ok(creation_order)

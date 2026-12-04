@@ -235,6 +235,11 @@ clone_tablespace = "fast_disk"
 seeds = ["01_catalog.sql", "02_rates.sql"]   # relative to seed_dir, in order
 ```
 
+pg_cron can only be installed in the database `cron.database_name` names, so
+statements that create or comment on that extension are skipped when a template
+is built. Everything else runs as written: if the SQL calls `cron.schedule` or
+reads `cron.job`, the prelude is where a stand-in for them goes.
+
 The profile `schema` is built in and has no seed files. A seed file's data
 files (a quoted name in it that is a file beside it or in `seed_dir`, as in
 `COPY ... FROM '/srv/seeds/product.csv'`) are fingerprinted by size and

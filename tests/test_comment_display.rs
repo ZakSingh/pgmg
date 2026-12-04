@@ -6,7 +6,7 @@ use pgmg::sql::ObjectType;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_comment_display_with_function() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_display_with_function() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // First create the schema
@@ -99,7 +99,7 @@ async fn test_comment_display_with_function() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_comment_display_with_table() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_display_with_table() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     env.write_sql_file("table.sql", indoc! {r#"
@@ -147,7 +147,7 @@ async fn test_comment_display_with_table() -> Result<(), Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn test_comment_display_with_updates() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_display_with_updates() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking
@@ -198,7 +198,7 @@ async fn test_comment_display_with_updates() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test] 
-async fn test_comment_display_multiple_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_display_multiple_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Test with multiple objects to ensure comments are matched to correct parents
     let env = TestEnvironment::new().await?;
     
@@ -260,7 +260,7 @@ async fn test_comment_display_multiple_objects() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
-async fn test_comment_display_with_schema() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_display_with_schema() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create schema first
@@ -318,7 +318,7 @@ async fn test_comment_display_with_schema() -> Result<(), Box<dyn std::error::Er
 }
 
 #[tokio::test]
-async fn test_comment_without_parent_object() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_without_parent_object() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a comment without its parent object (should still parse correctly)
@@ -347,7 +347,7 @@ async fn test_comment_without_parent_object() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_comment_update_without_error() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_update_without_error() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking
@@ -413,7 +413,7 @@ async fn test_comment_update_without_error() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_comment_deletion_sets_to_null() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_deletion_sets_to_null() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking
@@ -479,7 +479,7 @@ async fn test_comment_deletion_sets_to_null() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_comment_readded_on_object_recreation() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_readded_on_object_recreation() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking
@@ -552,7 +552,7 @@ async fn test_comment_readded_on_object_recreation() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn test_comment_update_different_object_types() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comment_update_different_object_types() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking
@@ -614,7 +614,7 @@ async fn test_comment_update_different_object_types() -> Result<(), Box<dyn std:
 }
 
 #[tokio::test]
-async fn test_function_with_parameters_update() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_function_with_parameters_update() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tracking

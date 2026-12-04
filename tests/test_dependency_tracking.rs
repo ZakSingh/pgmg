@@ -9,7 +9,7 @@ use indoc::indoc;
 async fn verify_objects_exist(
     env: &TestEnvironment,
     objects: &[(&str, &str)], // (object_type, object_name)
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     for (obj_type, obj_name) in objects {
         let exists = match *obj_type {
             "function" => {
@@ -64,7 +64,7 @@ async fn verify_objects_exist(
 async fn verify_objects_not_exist(
     env: &TestEnvironment,
     objects: &[(&str, &str)], // (object_type, object_name)
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     for (obj_type, obj_name) in objects {
         let exists = match *obj_type {
             "function" => {
@@ -109,7 +109,7 @@ async fn get_stored_dependencies(
     env: &TestEnvironment,
     object_type: &str,
     object_name: &str,
-) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
     let rows: Vec<(String, String)> = env.query_all(
         &format!(
             "SELECT dependency_type, dependency_name 
@@ -123,7 +123,7 @@ async fn get_stored_dependencies(
 }
 
 #[tokio::test]
-async fn test_basic_trigger_function_dependency() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_basic_trigger_function_dependency() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a test table
@@ -206,7 +206,7 @@ async fn test_basic_trigger_function_dependency() -> Result<(), Box<dyn std::err
 }
 
 #[tokio::test]
-async fn test_complex_multi_level_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_complex_multi_level_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a complex dependency chain:
@@ -350,7 +350,7 @@ async fn test_complex_multi_level_dependencies() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
-async fn test_cross_schema_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_cross_schema_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create schemas
@@ -431,7 +431,7 @@ async fn test_cross_schema_dependencies() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[tokio::test]
-async fn test_function_signature_change_preserves_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_function_signature_change_preserves_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create base function
@@ -520,7 +520,7 @@ async fn test_function_signature_change_preserves_dependencies() -> Result<(), B
 }
 
 #[tokio::test]
-async fn test_soft_vs_hard_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_soft_vs_hard_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create base function
@@ -585,7 +585,7 @@ async fn test_soft_vs_hard_dependencies() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[tokio::test]
-async fn test_type_and_domain_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_type_and_domain_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create custom type
@@ -670,7 +670,7 @@ async fn test_type_and_domain_dependencies() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_partial_deletion_preserves_remaining_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_partial_deletion_preserves_remaining_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create chain: table_a -> func_b -> func_c -> view_d
@@ -749,7 +749,7 @@ async fn test_partial_deletion_preserves_remaining_dependencies() -> Result<(), 
 }
 
 #[tokio::test]
-async fn test_dependency_persistence_across_sessions() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_dependency_persistence_across_sessions() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create objects with dependencies
@@ -828,7 +828,7 @@ async fn test_dependency_persistence_across_sessions() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn test_complex_mixed_operations() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_complex_mixed_operations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initial setup: Create base objects
@@ -941,7 +941,7 @@ async fn test_complex_mixed_operations() -> Result<(), Box<dyn std::error::Error
 }
 
 #[tokio::test]
-async fn test_performance_with_many_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_performance_with_many_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create 50 interconnected objects
@@ -1033,7 +1033,7 @@ async fn test_performance_with_many_dependencies() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn test_error_recovery_preserves_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_error_recovery_preserves_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create function
@@ -1107,5 +1107,50 @@ async fn test_error_recovery_preserves_dependencies() -> Result<(), Box<dyn std:
     assert_apply_successful(&apply_result3);
     assert_objects_deleted(&apply_result3, &["dependent_view", "protected_function"]);
     
+    Ok(())
+}
+/// An object's dependency rows are written when it is applied. One applied
+/// before the analysis learned to find a dependency keeps the incomplete rows
+/// until the next plan, which records them again; an object whose file has
+/// changed since keeps the rows that describe what is in the database.
+#[tokio::test]
+async fn test_dependencies_recorded_by_an_older_analysis_are_recorded_again() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let env = TestEnvironment::new().await?;
+    env.write_migration("001_ledger", "CREATE TABLE ledger (amount int);").await?;
+    for name in ["unchanged_total", "edited_total"] {
+        env.write_sql_file(&format!("{name}.sql"), &format!(
+            "CREATE FUNCTION {name}() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT sum(amount) FROM ledger); END; $$;"
+        )).await?;
+    }
+    let config = pgmg::PgmgConfig::default();
+    execute_apply(Some(env.migrations_dir.clone()), Some(env.sql_dir.clone()), env.connection_string.clone(), &config)
+        .await.map_err(|e| e.to_string())?;
+
+    let rows_of = |name: &'static str| {
+        let env = &env;
+        async move {
+            env.query_scalar::<i64>(&format!(
+                "SELECT count(*) FROM pgmg.pgmg_dependencies WHERE dependent_name LIKE '%{name}' AND dependency_name LIKE '%ledger'"
+            )).await
+        }
+    };
+    assert_eq!(rows_of("unchanged_total").await?, 1);
+
+    // As an older pgmg that missed the dependency would have left the state.
+    env.execute_sql("DELETE FROM pgmg.pgmg_dependencies WHERE dependency_name LIKE '%ledger'; DELETE FROM pgmg.pgmg_meta;").await?;
+    env.write_sql_file("edited_total.sql",
+        "CREATE FUNCTION edited_total() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN 0; END; $$;"
+    ).await?;
+
+    pgmg::commands::execute_plan(Some(env.migrations_dir.clone()), Some(env.sql_dir.clone()), env.connection_string.clone(), None)
+        .await.map_err(|e| e.to_string())?;
+    assert_eq!(rows_of("unchanged_total").await?, 1, "recorded again");
+    assert_eq!(rows_of("edited_total").await?, 0, "left for the apply of the new definition");
+
+    // Once per analysis version: a later plan does not touch the rows.
+    env.execute_sql("DELETE FROM pgmg.pgmg_dependencies WHERE dependency_name LIKE '%ledger';").await?;
+    pgmg::commands::execute_plan(Some(env.migrations_dir.clone()), Some(env.sql_dir.clone()), env.connection_string.clone(), None)
+        .await.map_err(|e| e.to_string())?;
+    assert_eq!(rows_of("unchanged_total").await?, 0);
     Ok(())
 }

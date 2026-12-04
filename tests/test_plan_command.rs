@@ -6,7 +6,7 @@ use pgmg::sql::ObjectType;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_plan_empty_database_with_migrations() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_empty_database_with_migrations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create migration files
@@ -30,7 +30,7 @@ async fn test_plan_empty_database_with_migrations() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn test_plan_with_existing_migrations() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_with_existing_migrations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first
@@ -66,7 +66,7 @@ async fn test_plan_with_existing_migrations() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_plan_detects_new_sql_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_detects_new_sql_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create SQL object files
@@ -94,7 +94,7 @@ async fn test_plan_detects_new_sql_objects() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_plan_detects_modified_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_detects_modified_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first
@@ -135,7 +135,7 @@ async fn test_plan_detects_modified_objects() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_plan_detects_deleted_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_detects_deleted_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first
@@ -173,7 +173,7 @@ async fn test_plan_detects_deleted_objects() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_plan_with_complex_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_with_complex_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create tables first (these would normally be migrations)
@@ -204,7 +204,7 @@ async fn test_plan_with_complex_dependencies() -> Result<(), Box<dyn std::error:
 }
 
 #[tokio::test]
-async fn test_plan_with_no_changes() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_with_no_changes() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first
@@ -248,7 +248,7 @@ async fn test_plan_with_no_changes() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_plan_with_graphviz_output() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_with_graphviz_output() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     let graph_output = env.temp_dir.path().join("dependency_graph.dot");
     
@@ -279,7 +279,7 @@ async fn test_plan_with_graphviz_output() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[tokio::test]
-async fn test_plan_with_mixed_changes() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plan_with_mixed_changes() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first

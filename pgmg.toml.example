@@ -1,3 +1,20 @@
 connection_string = "postgres://user:password@localhost:5432/database"
 migrations_dir = "migrations"
 code_dir = "sql"
+seed_dir = "seeds"
+development_mode = false
+emit_notify_events = false
+check_plpgsql = false
+
+# Test databases are cloned from templates pgmg builds from the SQL on disk
+# (see "Template Databases" in the README).
+# [template]
+# prelude = "sql/test_prelude.sql"   # run in a new template before the migrations
+# keep = 3                           # templates kept per profile
+# clone_strategy = "file_copy"       # STRATEGY of the cloning CREATE DATABASE
+# clone_tablespace = "fast_disk"
+
+# The seed files a template of a profile holds, relative to seed_dir, in order.
+# `pgmg seed --profile test` runs the same files against a database.
+# [profiles.test]
+# seeds = ["01_catalog.sql", "02_rates.sql"]

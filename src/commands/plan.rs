@@ -105,7 +105,7 @@ pub async fn execute_plan(
     code_dir: Option<PathBuf>, 
     connection_string: String,
     output_graph: Option<PathBuf>,
-) -> Result<PlanResult, Box<dyn std::error::Error>> {
+) -> Result<PlanResult, Box<dyn std::error::Error + Send + Sync>> {
     // Connect to database
     let (client, connection) = connect_with_url(&connection_string).await?;
     
@@ -161,6 +161,9 @@ pub async fn execute_plan(
         validate_no_duplicate_objects_in_files(&file_objects)?;
         
         let db_objects = state_manager.get_tracked_objects().await?;
+
+        // Before anything below reads the stored dependencies.
+        state_manager.refresh_stale_dependencies(&file_objects, &db_objects).await?;
         
         let mut object_changes = ObjectChanges::new(detect_object_changes(&file_objects, &db_objects).await?);
         let files: HashMap<ObjectRef, &SqlObject> = file_objects.iter()
@@ -731,7 +734,7 @@ async fn refine_view_severities(client: &tokio_postgres::Client, plan: &mut Plan
 async fn check_new_migrations(
     migrations_dir: &PathBuf,
     state_manager: &StateManager<'_>,
-) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
     let migration_files = scan_migrations(migrations_dir).await?;
     let applied_migrations = state_manager.get_applied_migration_names().await?;
     
@@ -749,7 +752,7 @@ async fn check_new_migrations(
 async fn detect_object_changes(
     file_objects: &[SqlObject],
     db_objects: &[crate::db::ObjectRecord],
-) -> Result<Vec<ChangeOperation>, Box<dyn std::error::Error>> {
+) -> Result<Vec<ChangeOperation>, Box<dyn std::error::Error + Send + Sync>> {
     let mut changes = Vec::new();
     
     // Create lookup maps
@@ -880,7 +883,7 @@ fn extract_comment_text(ddl: &str) -> Option<String> {
 }
 
 /// Validate that no object names are duplicated in the SQL files
-fn validate_no_duplicate_objects_in_files(file_objects: &[SqlObject]) -> Result<(), Box<dyn std::error::Error>> {
+fn validate_no_duplicate_objects_in_files(file_objects: &[SqlObject]) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut object_locations: HashMap<String, Vec<(String, ObjectType)>> = HashMap::new();
     
     // Track object names and their locations for types that should be unique
@@ -1240,7 +1243,7 @@ pub async fn check_for_pending_changes(
     migrations_dir: Option<PathBuf>,
     code_dir: Option<PathBuf>,
     connection_string: String,
-) -> Result<(bool, usize), Box<dyn std::error::Error>> {
+) -> Result<(bool, usize), Box<dyn std::error::Error + Send + Sync>> {
     // Connect to database
     let (client, connection) = connect_with_url(&connection_string).await?;
     

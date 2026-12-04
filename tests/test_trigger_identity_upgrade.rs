@@ -27,7 +27,7 @@ const TRIGGER_ON_TABLE2: &str = indoc! {r#"
     FOR EACH ROW EXECUTE FUNCTION update_modified();
 "#};
 
-async fn setup_two_tables(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error>> {
+async fn setup_two_tables(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     env.execute_sql("CREATE TABLE table1 (id SERIAL PRIMARY KEY, updated_at TIMESTAMPTZ)").await?;
     env.execute_sql("CREATE TABLE table2 (id SERIAL PRIMARY KEY, updated_at TIMESTAMPTZ)").await?;
     Ok(())
@@ -36,7 +36,7 @@ async fn setup_two_tables(env: &TestEnvironment) -> Result<(), Box<dyn std::erro
 /// A single legacy trigger row with one relation dependency is renamed
 /// in place to the composite key, and the unchanged trigger plans clean.
 #[tokio::test]
-async fn test_legacy_single_trigger_upgraded_in_place() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_legacy_single_trigger_upgraded_in_place() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     setup_two_tables(&env).await?;
 
@@ -108,7 +108,7 @@ async fn test_legacy_single_trigger_upgraded_in_place() -> Result<(), Box<dyn st
 /// relation dep; the hash-matching trigger plans clean and the other is
 /// recreated against the CORRECT table.
 #[tokio::test]
-async fn test_legacy_collided_triggers_expand_and_self_heal() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_legacy_collided_triggers_expand_and_self_heal() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     setup_two_tables(&env).await?;
 
@@ -191,7 +191,7 @@ async fn test_legacy_collided_triggers_expand_and_self_heal() -> Result<(), Box<
 /// attributed to a table; it is dropped and the trigger re-plans as a create,
 /// which succeeds even though the trigger is still live (defensive pre-drop).
 #[tokio::test]
-async fn test_legacy_trigger_without_relation_dep_recreated() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_legacy_trigger_without_relation_dep_recreated() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     setup_two_tables(&env).await?;
 

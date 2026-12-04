@@ -8,7 +8,7 @@ use indoc::indoc;
 /// Test that dropping a column in a migration works when views reference that column
 /// This tests the pre-drop functionality that drops managed objects before migrations
 #[tokio::test]
-async fn test_column_drop_with_dependent_view() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_column_drop_with_dependent_view() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Step 1: Create initial table with multiple columns via migration
@@ -111,7 +111,7 @@ async fn test_column_drop_with_dependent_view() -> Result<(), Box<dyn std::error
 
 /// Test that transitive dependencies are handled correctly during column drop
 #[tokio::test]
-async fn test_column_drop_with_transitive_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_column_drop_with_transitive_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Step 1: Create table and two views with transitive dependency
@@ -212,7 +212,7 @@ async fn test_column_drop_with_transitive_dependencies() -> Result<(), Box<dyn s
 
 /// Test that when there are no migrations, the old behavior is unchanged
 #[tokio::test]
-async fn test_no_migrations_no_predrop() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_no_migrations_no_predrop() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Create table directly (not via migration)
@@ -267,7 +267,7 @@ async fn test_no_migrations_no_predrop() -> Result<(), Box<dyn std::error::Error
 
 /// Test column drop with materialized view
 #[tokio::test]
-async fn test_column_drop_with_materialized_view() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_column_drop_with_materialized_view() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Create table
@@ -355,7 +355,7 @@ async fn test_column_drop_with_materialized_view() -> Result<(), Box<dyn std::er
 /// nothing was pre-dropped and `ALTER COLUMN ... TYPE` failed with
 /// "cannot alter type of a column used by a view or rule".
 #[tokio::test]
-async fn test_alter_column_type_unqualified_migration_qualified_view() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_alter_column_type_unqualified_migration_qualified_view() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     env.write_migration("001_create_accounts", indoc! {r#"
@@ -414,7 +414,7 @@ async fn test_alter_column_type_unqualified_migration_qualified_view() -> Result
 /// The mirror case: the view names the table bare (`accounts`) and the migration
 /// qualifies it (`public.accounts`). Both spellings refer to the same table.
 #[tokio::test]
-async fn test_alter_column_type_qualified_migration_unqualified_view() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_alter_column_type_qualified_migration_unqualified_view() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     env.write_migration("001_create_accounts", indoc! {r#"
@@ -466,7 +466,7 @@ async fn test_alter_column_type_qualified_migration_unqualified_view() -> Result
 /// public: altering bare `accounts` (resolves to public) must leave a view on
 /// `audit.accounts` alone, and altering `audit.accounts` must pre-drop only that view.
 #[tokio::test]
-async fn test_alter_table_schema_mismatch_does_not_predrop_other_schema() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_alter_table_schema_mismatch_does_not_predrop_other_schema() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     env.write_migration("001_create", indoc! {r#"

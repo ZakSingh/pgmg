@@ -1,5 +1,5 @@
 use tokio_postgres::Client;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use crate::sql::{ObjectType, QualifiedIdent, state_object_name, parse_state_object_name};
 use std::time::SystemTime;
 
@@ -20,6 +20,13 @@ pub struct ObjectRecord {
     pub trigger_table: Option<QualifiedIdent>,
 }
 
+const DEPENDENCY_ANALYSIS_KEY: &str = "dependency_analysis";
+
+/// Bumped when the dependency analysis starts finding dependencies it used to
+/// miss, so that the rows of objects applied before the change are recorded
+/// again. 2: calls made by a plpgsql statement that ends in one, CALL, MERGE.
+const DEPENDENCY_ANALYSIS_VERSION: &str = "2";
+
 pub struct StateManager<'a> {
     client: &'a Client,
 }
@@ -30,7 +37,7 @@ impl<'a> StateManager<'a> {
     }
 
     /// Initialize the state tracking tables if they don't exist
-    pub async fn initialize(&self) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn initialize(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Suppress NOTICE messages during initialization
         // (PostgreSQL emits "already exists, skipping" for IF NOT EXISTS)
         self.client.execute("SET client_min_messages = 'WARNING'", &[]).await?;
@@ -49,6 +56,18 @@ impl<'a> StateManager<'a> {
             CREATE TABLE IF NOT EXISTS pgmg.pgmg_migrations (
                 name TEXT PRIMARY KEY,
                 applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+            )
+            "#,
+            &[],
+        ).await?;
+
+        // Facts about the state itself, such as which version of the
+        // dependency analysis recorded pgmg_dependencies
+        self.client.execute(
+            r#"
+            CREATE TABLE IF NOT EXISTS pgmg.pgmg_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             )
             "#,
             &[],
@@ -151,7 +170,7 @@ impl<'a> StateManager<'a> {
     /// Idempotent: upgraded keys contain ':', so re-runs match nothing.
     /// Comment rows also contain ':' but have object_type = 'comment' and are
     /// never touched.
-    async fn upgrade_legacy_trigger_identity(&self) -> Result<(), Box<dyn std::error::Error>> {
+    async fn upgrade_legacy_trigger_identity(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // batch_execute runs all statements in one implicit transaction
         self.client.batch_execute(
             r#"
@@ -207,7 +226,7 @@ impl<'a> StateManager<'a> {
     }
 
     /// Get all applied migrations
-    pub async fn get_applied_migrations(&self) -> Result<Vec<MigrationRecord>, Box<dyn std::error::Error>> {
+    pub async fn get_applied_migrations(&self) -> Result<Vec<MigrationRecord>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client.query(
             "SELECT name, applied_at FROM pgmg.pgmg_migrations ORDER BY applied_at",
             &[],
@@ -225,7 +244,7 @@ impl<'a> StateManager<'a> {
     }
 
     /// Record a migration as applied
-    pub async fn record_migration(&self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn record_migration(&self, name: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.client.execute(
             "INSERT INTO pgmg.pgmg_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
             &[&name],
@@ -235,7 +254,7 @@ impl<'a> StateManager<'a> {
     }
 
     /// Get all tracked objects with their current hashes
-    pub async fn get_tracked_objects(&self) -> Result<Vec<ObjectRecord>, Box<dyn std::error::Error>> {
+    pub async fn get_tracked_objects(&self) -> Result<Vec<ObjectRecord>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client.query(
             "SELECT object_type, object_name, ddl_hash, last_applied FROM pgmg.pgmg_state ORDER BY object_name",
             &[],
@@ -268,7 +287,7 @@ impl<'a> StateManager<'a> {
     /// no recorded migrations AND no tracked objects. Checking migrations alone
     /// would misclassify migration-less (declarative-only) projects as fresh on
     /// every apply, silently disabling transactional mode.
-    pub async fn is_empty(&self) -> Result<bool, Box<dyn std::error::Error>> {
+    pub async fn is_empty(&self) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let count: i64 = self.client.query_one(
             "SELECT (SELECT COUNT(*) FROM pgmg.pgmg_migrations)
                   + (SELECT COUNT(*) FROM pgmg.pgmg_state)",
@@ -284,7 +303,7 @@ impl<'a> StateManager<'a> {
         object_name: &QualifiedIdent,
         trigger_table: Option<&QualifiedIdent>,
         ddl_hash: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let object_type_str = self.object_type_to_string(object_type);
         let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -307,7 +326,7 @@ impl<'a> StateManager<'a> {
         object_type: &ObjectType,
         object_name: &QualifiedIdent,
         trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let object_type_str = self.object_type_to_string(object_type);
         let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -328,7 +347,7 @@ impl<'a> StateManager<'a> {
         object_type: &ObjectType,
         object_name: &QualifiedIdent,
         trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
         let object_type_str = self.object_type_to_string(object_type);
         let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -345,7 +364,7 @@ impl<'a> StateManager<'a> {
     }
 
     /// Get names of all applied migrations
-    pub async fn get_applied_migration_names(&self) -> Result<HashSet<String>, Box<dyn std::error::Error>> {
+    pub async fn get_applied_migration_names(&self) -> Result<HashSet<String>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client.query(
             "SELECT name FROM pgmg.pgmg_migrations",
             &[],
@@ -359,6 +378,72 @@ impl<'a> StateManager<'a> {
         Ok(names)
     }
 
+    /// Record again the dependencies of every object that is unchanged since
+    /// it was applied, if they were recorded by an older dependency analysis.
+    ///
+    /// An object's dependencies are stored when it is applied, so an object
+    /// that has not changed since keeps what the analysis of that day found,
+    /// and a later fix to the analysis never reaches it. What a migration's
+    /// altered table takes with it is read from those rows. An object whose
+    /// file has changed is left alone: its rows describe the definition in the
+    /// database, and are replaced when the new one is applied.
+    pub async fn refresh_stale_dependencies(
+        &self,
+        file_objects: &[crate::sql::SqlObject],
+        db_objects: &[ObjectRecord],
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let recorded: Option<String> = self.client
+            .query_opt("SELECT value FROM pgmg.pgmg_meta WHERE key = $1", &[&DEPENDENCY_ANALYSIS_KEY])
+            .await?
+            .map(|row| row.get(0));
+        if recorded.as_deref() == Some(DEPENDENCY_ANALYSIS_VERSION) {
+            return Ok(());
+        }
+
+        let applied: HashMap<(String, String), &str> = db_objects.iter()
+            .map(|object| {
+                let name = state_object_name(&object.object_type, &object.object_name, object.trigger_table.as_ref());
+                ((self.object_type_to_string(&object.object_type).to_string(), name), object.ddl_hash.as_str())
+            })
+            .collect();
+        let unchanged: Vec<&crate::sql::SqlObject> = file_objects.iter()
+            .filter(|object| {
+                let name = state_object_name(&object.object_type, &object.qualified_name, object.trigger_table.as_ref());
+                let key = (self.object_type_to_string(&object.object_type).to_string(), name);
+                applied.get(&key) == Some(&object.ddl_hash.as_str())
+            })
+            .collect();
+
+        self.client.batch_execute("BEGIN").await?;
+        let refreshed = async {
+            for object in &unchanged {
+                self.store_object_dependencies(
+                    &object.object_type,
+                    &object.qualified_name,
+                    object.trigger_table.as_ref(),
+                    &object.dependencies,
+                ).await?;
+            }
+            self.client.execute(
+                "INSERT INTO pgmg.pgmg_meta (key, value) VALUES ($1, $2) \
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                &[&DEPENDENCY_ANALYSIS_KEY, &DEPENDENCY_ANALYSIS_VERSION],
+            ).await?;
+            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+        }.await;
+        match refreshed {
+            Ok(()) => self.client.batch_execute("COMMIT").await?,
+            Err(error) => {
+                let _ = self.client.batch_execute("ROLLBACK").await;
+                return Err(error);
+            }
+        }
+        if !unchanged.is_empty() {
+            tracing::info!(objects = unchanged.len(), "Recorded dependencies again with the current analysis");
+        }
+        Ok(())
+    }
+
     /// Store dependencies for an object
     pub async fn store_object_dependencies(
         &self,
@@ -366,7 +451,7 @@ impl<'a> StateManager<'a> {
         object_name: &QualifiedIdent,
         trigger_table: Option<&QualifiedIdent>,
         dependencies: &crate::sql::Dependencies,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let object_type_str = self.object_type_to_string(object_type);
         let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -430,7 +515,7 @@ impl<'a> StateManager<'a> {
         object_type: &ObjectType,
         object_name: &QualifiedIdent,
         trigger_table: Option<&QualifiedIdent>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let object_type_str = self.object_type_to_string(object_type);
         let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -456,7 +541,7 @@ impl<'a> StateManager<'a> {
     pub async fn get_deleted_object_dependencies(
         &self,
         deleted_objects: &[(ObjectType, String)],
-    ) -> Result<Vec<(ObjectType, QualifiedIdent, Option<QualifiedIdent>, crate::sql::Dependencies)>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<(ObjectType, QualifiedIdent, Option<QualifiedIdent>, crate::sql::Dependencies)>, Box<dyn std::error::Error + Send + Sync>> {
         if deleted_objects.is_empty() {
             return Ok(Vec::new());
         }
@@ -563,7 +648,7 @@ impl<'a> StateManager<'a> {
     pub async fn find_dependents_of_relations(
         &self,
         relations: &[QualifiedIdent],
-    ) -> Result<Vec<(ObjectType, String)>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<(ObjectType, String)>, Box<dyn std::error::Error + Send + Sync>> {
         if relations.is_empty() {
             return Ok(Vec::new());
         }
@@ -605,7 +690,7 @@ impl<'a> StateManager<'a> {
     pub async fn find_dependents_of_types(
         &self,
         types: &[QualifiedIdent],
-    ) -> Result<Vec<(ObjectType, String)>, Box<dyn std::error::Error>> {
+    ) -> Result<Vec<(ObjectType, String)>, Box<dyn std::error::Error + Send + Sync>> {
         if types.is_empty() {
             return Ok(Vec::new());
         }
@@ -644,7 +729,7 @@ impl<'a> StateManager<'a> {
         &self,
         table: &QualifiedIdent,
         constraint: &str,
-    ) -> Result<ConstraintUse, Box<dyn std::error::Error>> {
+    ) -> Result<ConstraintUse, Box<dyn std::error::Error + Send + Sync>> {
         let schema = table.schema.as_deref().unwrap_or("public");
         let row = self.client.query_one(
             r#"

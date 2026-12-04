@@ -10,7 +10,7 @@ pub struct ResetResult {
 pub async fn execute_reset(
     connection_string: String,
     force: bool,
-) -> Result<ResetResult, Box<dyn std::error::Error>> {
+) -> Result<ResetResult, Box<dyn std::error::Error + Send + Sync>> {
     // Parse the target database configuration
     let target_config = DatabaseConfig::from_url(&connection_string)?;
     let database_name = target_config.database.clone();
@@ -62,7 +62,7 @@ pub async fn execute_reset(
     Ok(ResetResult { database_name })
 }
 
-async fn confirm_reset(database_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+async fn confirm_reset(database_name: &str) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     println!();
     println!("{}", "⚠️  WARNING: DESTRUCTIVE OPERATION".red().bold());
     println!("{}", "⚠️  This will completely destroy the database and all its data!".red());
@@ -90,7 +90,7 @@ async fn confirm_reset(database_name: &str) -> Result<bool, Box<dyn std::error::
 async fn terminate_active_connections(
     admin_client: &tokio_postgres::Client,
     database_name: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Query to terminate all connections to the target database
     let terminate_query = r#"
         SELECT pg_terminate_backend(pid)

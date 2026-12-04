@@ -20,7 +20,7 @@ pub async fn execute_check(
     schemas: Option<Vec<String>>,
     errors_only: bool,
     code_dir: Option<PathBuf>,
-) -> Result<CheckResult, Box<dyn std::error::Error>> {
+) -> Result<CheckResult, Box<dyn std::error::Error + Send + Sync>> {
     let start_time = Instant::now();
 
     // Connect to database

@@ -142,7 +142,7 @@ pub struct TestEnvironment {
 
 impl TestEnvironment {
     /// Create a new test environment with isolated database
-    pub async fn new() -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn new() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         // Register cleanup handlers on first use
         register_cleanup_handlers();
         
@@ -211,7 +211,7 @@ impl TestEnvironment {
         &self,
         name: &str,
         content: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let file_path = self.migrations_dir.join(format!("{}.sql", name));
         std::fs::write(file_path, content)?;
         Ok(())
@@ -222,7 +222,7 @@ impl TestEnvironment {
         &self,
         name: &str,
         content: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let file_path = self.sql_dir.join(name);
         
         // Create parent directories if they don't exist
@@ -235,13 +235,13 @@ impl TestEnvironment {
     }
     
     /// Execute raw SQL on the test database
-    pub async fn execute_sql(&self, sql: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn execute_sql(&self, sql: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.client.batch_execute(sql).await?;
         Ok(())
     }
     
     /// Check if a table exists in the test database
-    pub async fn table_exists(&self, table_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    pub async fn table_exists(&self, table_name: &str) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let row = self.client
             .query_one(
                 "SELECT EXISTS (
@@ -256,7 +256,7 @@ impl TestEnvironment {
     }
     
     /// Check if a view exists in the test database
-    pub async fn view_exists(&self, view_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    pub async fn view_exists(&self, view_name: &str) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let row = self.client
             .query_one(
                 "SELECT EXISTS (
@@ -271,7 +271,7 @@ impl TestEnvironment {
     }
     
     /// Check if a function exists in the test database
-    pub async fn function_exists(&self, function_name: &str) -> Result<bool, Box<dyn std::error::Error>> {
+    pub async fn function_exists(&self, function_name: &str) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let row = self.client
             .query_one(
                 "SELECT EXISTS (
@@ -286,7 +286,7 @@ impl TestEnvironment {
     }
     
     /// Get applied migrations from pgmg_migrations table
-    pub async fn get_applied_migrations(&self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    pub async fn get_applied_migrations(&self) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client
             .query(
                 "SELECT name FROM pgmg.pgmg_migrations ORDER BY name",
@@ -298,7 +298,7 @@ impl TestEnvironment {
     }
     
     /// Get tracked objects from pgmg_state table
-    pub async fn get_tracked_objects(&self) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    pub async fn get_tracked_objects(&self) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.client
             .query(
                 "SELECT object_type, object_name FROM pgmg.pgmg_state ORDER BY object_name",
@@ -310,13 +310,13 @@ impl TestEnvironment {
     }
     
     /// Execute a query and return a single scalar value
-    pub async fn query_scalar<T: for<'a> tokio_postgres::types::FromSql<'a>>(&self, query: &str) -> Result<T, Box<dyn std::error::Error>> {
+    pub async fn query_scalar<T: for<'a> tokio_postgres::types::FromSql<'a>>(&self, query: &str) -> Result<T, Box<dyn std::error::Error + Send + Sync>> {
         let row = self.client.query_one(query, &[]).await?;
         Ok(row.get(0))
     }
     
     /// Execute a query and return all rows as tuples
-    pub async fn query_all<T>(&self, query: &str) -> Result<Vec<T>, Box<dyn std::error::Error>> 
+    pub async fn query_all<T>(&self, query: &str) -> Result<Vec<T>, Box<dyn std::error::Error + Send + Sync>> 
     where
         T: FromRow,
     {
@@ -325,7 +325,7 @@ impl TestEnvironment {
     }
     
     /// Delete a SQL file from the test environment
-    pub async fn delete_sql_file(&self, filename: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn delete_sql_file(&self, filename: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let file_path = self.sql_dir.join(filename);
         tokio::fs::remove_file(file_path).await?;
         Ok(())
@@ -366,7 +366,7 @@ impl Drop for TestEnvironment {
 }
 
 /// Ensure the shared PostgreSQL container is started
-async fn ensure_container_started() -> Result<ContainerInfo, Box<dyn std::error::Error>> {
+async fn ensure_container_started() -> Result<ContainerInfo, Box<dyn std::error::Error + Send + Sync>> {
     let mut container_guard = CONTAINER.lock().await;
     let mut info_guard = CONTAINER_INFO.lock().await;
     

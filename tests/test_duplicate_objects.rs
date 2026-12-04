@@ -6,7 +6,7 @@ use pgmg::config::PgmgConfig;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_duplicate_function_detection() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_function_detection() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create two files with the same function name
@@ -54,7 +54,7 @@ async fn test_duplicate_function_detection() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_duplicate_view_detection() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_view_detection() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create two files with the same view name
@@ -93,7 +93,7 @@ async fn test_duplicate_view_detection() -> Result<(), Box<dyn std::error::Error
 }
 
 #[tokio::test]
-async fn test_duplicate_table_detection() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_table_detection() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create two files with the same table name
@@ -136,7 +136,7 @@ async fn test_duplicate_table_detection() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[tokio::test]
-async fn test_duplicate_type_detection() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_type_detection() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create two files with the same type name
@@ -172,7 +172,7 @@ async fn test_duplicate_type_detection() -> Result<(), Box<dyn std::error::Error
 }
 
 #[tokio::test]
-async fn test_duplicate_materialized_view_detection() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_materialized_view_detection() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create two files with the same materialized view name
@@ -212,7 +212,7 @@ async fn test_duplicate_materialized_view_detection() -> Result<(), Box<dyn std:
 }
 
 #[tokio::test]
-async fn test_no_error_for_different_object_names() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_no_error_for_different_object_names() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create files with different object names - should not error
@@ -252,7 +252,7 @@ async fn test_no_error_for_different_object_names() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn test_comments_and_triggers_allowed_to_duplicate() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_comments_and_triggers_allowed_to_duplicate() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Two triggers sharing a name on different tables are legitimate — each is
@@ -372,7 +372,7 @@ async fn test_comments_and_triggers_allowed_to_duplicate() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn test_duplicate_trigger_same_table_rejected() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_duplicate_trigger_same_table_rejected() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Same trigger name on the SAME table is a genuine duplicate
@@ -407,7 +407,7 @@ async fn test_duplicate_trigger_same_table_rejected() -> Result<(), Box<dyn std:
 }
 
 #[tokio::test]
-async fn test_error_includes_line_numbers() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_error_includes_line_numbers() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a file with a function on a specific line

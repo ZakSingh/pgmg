@@ -9,7 +9,7 @@ pub struct SqlStatement {
 }
 
 /// Split SQL file content into individual statements using pg_query's parser
-pub fn split_sql_file(file_content: &str) -> Result<Vec<SqlStatement>, Box<dyn std::error::Error>> {
+pub fn split_sql_file(file_content: &str) -> Result<Vec<SqlStatement>, Box<dyn std::error::Error + Send + Sync>> {
     let raw_statements = pg_query::split_with_parser(file_content)?;
     
     // Build a line offset map to convert character positions to line numbers

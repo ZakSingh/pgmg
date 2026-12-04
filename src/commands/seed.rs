@@ -13,7 +13,7 @@ pub struct SeedResult {
 pub async fn execute_seed(
     seed_dir: PathBuf,
     connection_string: String,
-) -> Result<SeedResult, Box<dyn std::error::Error>> {
+) -> Result<SeedResult, Box<dyn std::error::Error + Send + Sync>> {
     let seed_files = scan_seed_files(&seed_dir)?;
 
     if seed_files.is_empty() {
@@ -31,7 +31,7 @@ pub async fn execute_seed(
 pub async fn execute_seed_files(
     seed_files: Vec<PathBuf>,
     connection_string: String,
-) -> Result<SeedResult, Box<dyn std::error::Error>> {
+) -> Result<SeedResult, Box<dyn std::error::Error + Send + Sync>> {
     // Connect to database
     let (mut client, connection) = connect_with_url(&connection_string).await?;
 
@@ -99,7 +99,7 @@ pub async fn execute_seed_files(
 }
 
 /// Scan the seed directory for .sql files and return them in alphanumeric order
-fn scan_seed_files(seed_dir: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+fn scan_seed_files(seed_dir: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error + Send + Sync>> {
     let entries = fs::read_dir(seed_dir)?;
     let mut sql_files = Vec::new();
     
@@ -123,7 +123,7 @@ fn scan_seed_files(seed_dir: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::
 async fn process_seed_file(
     client: &tokio_postgres::Transaction<'_>,
     file_path: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let content = fs::read_to_string(file_path)?;
     client.batch_execute(&content).await?;
     Ok(())

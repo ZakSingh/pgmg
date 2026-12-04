@@ -5,7 +5,7 @@ use pgmg::config::{ProfileSection, TemplateSection};
 use pgmg::{PgmgConfig, Template, TemplateOutcome, TestDatabase, SCHEMA_PROFILE};
 use tokio_postgres::NoTls;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 const SEEDED: &str = "seeded";
 
@@ -20,7 +20,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn new() -> Result<Self, Box<dyn std::error::Error>> {
+    async fn new() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let env = TestEnvironment::new().await?;
         let seed_dir = env.temp_dir.path().join("seeds");
         std::fs::create_dir(&seed_dir)?;
@@ -43,11 +43,11 @@ impl Fixture {
         Ok(Self { env, config, connection_string, namespace })
     }
 
-    async fn ensure(&self, profile: &str) -> Result<Template, Box<dyn std::error::Error>> {
+    async fn ensure(&self, profile: &str) -> Result<Template, Box<dyn std::error::Error + Send + Sync>> {
         Template::ensure(&self.config, &self.connection_string, profile).await
     }
 
-    async fn database_names(&self, prefix: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    async fn database_names(&self, prefix: &str) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
         let rows = self.env.client.query(
             "select datname from pg_database where starts_with(datname, $1) order by datname",
             &[&format!("{}{}", self.namespace, prefix)],
@@ -56,7 +56,7 @@ impl Fixture {
     }
 }
 
-async fn scalar<T: for<'a> tokio_postgres::types::FromSql<'a>>(database: &TestDatabase, sql: &str) -> Result<T, Box<dyn std::error::Error>> {
+async fn scalar<T: for<'a> tokio_postgres::types::FromSql<'a>>(database: &TestDatabase, sql: &str) -> Result<T, Box<dyn std::error::Error + Send + Sync>> {
     let (client, connection) = tokio_postgres::connect(&database.connection_string, NoTls).await?;
     let connection = tokio::spawn(connection);
     let value = client.query_one(sql, &[]).await?.get(0);

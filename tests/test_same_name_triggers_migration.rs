@@ -14,7 +14,7 @@ use indoc::indoc;
 /// under IF EXISTS), and DROP FUNCTION failed with 2BP01 because the real
 /// trigger was still live.
 #[tokio::test]
-async fn test_migration_recreates_function_under_same_name_triggers() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_migration_recreates_function_under_same_name_triggers() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     env.execute_sql("CREATE TABLE listing (id SERIAL PRIMARY KEY, price NUMERIC, quantity INT)").await?;

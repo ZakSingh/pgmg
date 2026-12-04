@@ -8,7 +8,7 @@ use common::TestEnvironment;
 use common::assertions::{assert_plan_contains_create, assert_plan_contains_update, assert_plan_contains_delete};
 
 #[tokio::test]
-async fn test_basic_operator_creation() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_basic_operator_creation() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create the implementation function first
@@ -67,7 +67,7 @@ async fn test_basic_operator_creation() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[tokio::test]
-async fn test_operator_with_type_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_operator_with_type_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create custom types
@@ -130,7 +130,7 @@ async fn test_operator_with_type_dependencies() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn test_operator_update() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_operator_update() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create function and operator
@@ -186,7 +186,7 @@ async fn test_operator_update() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_operator_deletion() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_operator_deletion() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create function and operator
@@ -246,7 +246,7 @@ async fn test_operator_deletion() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_operator_comment() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_operator_comment() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create function and operator
@@ -313,7 +313,7 @@ async fn test_operator_comment() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_prefix_operator() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_prefix_operator() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create function for prefix operator
@@ -365,7 +365,7 @@ async fn test_prefix_operator() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test] 
-async fn test_operator_with_schema() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_operator_with_schema() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create schema

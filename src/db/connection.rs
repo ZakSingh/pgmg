@@ -42,7 +42,7 @@ fn escape_conn_value(value: &str) -> String {
 
 impl DatabaseConfig {
     /// Parse connection URL and extract TLS configuration
-    pub fn from_url(url: &str) -> std::result::Result<Self, Box<dyn std::error::Error>> {
+    pub fn from_url(url: &str) -> std::result::Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         // Parse connection string like "postgres://user:pass@host:port/db?sslmode=require"
         let parsed_url = url::Url::parse(url)?;
         
@@ -90,7 +90,7 @@ impl DatabaseConfig {
         })
     }
 
-    pub fn from_env() -> std::result::Result<Self, Box<dyn std::error::Error>> {
+    pub fn from_env() -> std::result::Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut tls_config = TlsConfig::default();
         
         // Parse TLS configuration from environment variables
@@ -170,14 +170,14 @@ impl DatabaseConfig {
 
 pub async fn connect_to_database(
     config: &DatabaseConfig,
-) -> std::result::Result<(Client, PgConnection), Box<dyn std::error::Error>> {
+) -> std::result::Result<(Client, PgConnection), Box<dyn std::error::Error + Send + Sync>> {
     let connection_string = config.to_connection_string();
     connect_with_tls(&connection_string, &config.tls_config).await
 }
 
 pub async fn connect_with_url(
     url: &str,
-) -> std::result::Result<(Client, PgConnection), Box<dyn std::error::Error>> {
+) -> std::result::Result<(Client, PgConnection), Box<dyn std::error::Error + Send + Sync>> {
     let config = DatabaseConfig::from_url(url)?;
     connect_to_database(&config).await
 }

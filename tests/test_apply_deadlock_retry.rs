@@ -18,7 +18,7 @@ const RECV_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A tracked table, a materialized view over it and a view over that, with an
 /// edit to the materialized view waiting to be applied.
-async fn environment_with_pending_matview_change() -> Result<TestEnvironment, Box<dyn std::error::Error>> {
+async fn environment_with_pending_matview_change() -> Result<TestEnvironment, Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // The apply's session checks for a deadlock this long after it starts
@@ -48,7 +48,7 @@ async fn environment_with_pending_matview_change() -> Result<TestEnvironment, Bo
     Ok(env)
 }
 
-async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box<dyn std::error::Error>> {
+async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_apply(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -58,14 +58,14 @@ async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box
     .await
 }
 
-async fn connect(env: &TestEnvironment) -> Result<Client, Box<dyn std::error::Error>> {
+async fn connect(env: &TestEnvironment) -> Result<Client, Box<dyn std::error::Error + Send + Sync>> {
     let (client, connection) = tokio_postgres::connect(&env.connection_string, NoTls).await?;
     tokio::spawn(connection);
     Ok(client)
 }
 
 /// Every pgmg apply notification sent from now on, in order.
-async fn listen(env: &TestEnvironment) -> Result<UnboundedReceiver<(String, String)>, Box<dyn std::error::Error>> {
+async fn listen(env: &TestEnvironment) -> Result<UnboundedReceiver<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
     let (client, mut connection) = tokio_postgres::connect(&env.connection_string, NoTls).await?;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(async move {
@@ -89,7 +89,7 @@ async fn listen(env: &TestEnvironment) -> Result<UnboundedReceiver<(String, Stri
 
 async fn next_notification(
     rx: &mut UnboundedReceiver<(String, String)>,
-) -> Result<(String, String), Box<dyn std::error::Error>> {
+) -> Result<(String, String), Box<dyn std::error::Error + Send + Sync>> {
     Ok(tokio::time::timeout(RECV_TIMEOUT, rx.recv()).await?.expect("listener closed"))
 }
 
@@ -111,7 +111,7 @@ async fn assert_no_more_notifications(rx: &mut UnboundedReceiver<(String, String
 async fn make_apply_lose_deadlocks(
     env: &TestEnvironment,
     rounds: u32,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let blocker = connect(env).await?;
     blocker
         .batch_execute(
@@ -152,7 +152,7 @@ async fn make_apply_lose_deadlocks(
     Ok(())
 }
 
-async fn matview_has_new_column(env: &TestEnvironment) -> Result<bool, Box<dyn std::error::Error>> {
+async fn matview_has_new_column(env: &TestEnvironment) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     Ok(env
         .client
         .query_one(
@@ -167,7 +167,7 @@ async fn matview_has_new_column(env: &TestEnvironment) -> Result<bool, Box<dyn s
 }
 
 #[tokio::test]
-async fn apply_retries_after_losing_a_deadlock() -> Result<(), Box<dyn std::error::Error>> {
+async fn apply_retries_after_losing_a_deadlock() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = environment_with_pending_matview_change().await?;
     let mut notifications = listen(&env).await?;
 
@@ -190,7 +190,7 @@ async fn apply_retries_after_losing_a_deadlock() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
-async fn apply_fails_after_losing_every_attempt() -> Result<(), Box<dyn std::error::Error>> {
+async fn apply_fails_after_losing_every_attempt() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = environment_with_pending_matview_change().await?;
     let mut notifications = listen(&env).await?;
 

@@ -162,7 +162,7 @@ pub struct MigrationAnalysis {
 }
 
 impl MigrationAnalysis {
-    pub fn analyze(sql: &str) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn analyze(sql: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let parsed = pg_query::parse(sql)?;
         let mut analysis = Self::default();
         for stmt in &parsed.protobuf.stmts {
@@ -292,14 +292,14 @@ impl MigrationAnalysis {
 /// Analyze every ALTER TABLE statement in migration SQL and return, per
 /// altered table, what the statements require of the table's dependents.
 /// See [`MigrationAnalysis::alterations`].
-pub fn analyze_table_alterations(sql: &str) -> Result<HashMap<QualifiedIdent, TableAlteration>, Box<dyn std::error::Error>> {
+pub fn analyze_table_alterations(sql: &str) -> Result<HashMap<QualifiedIdent, TableAlteration>, Box<dyn std::error::Error + Send + Sync>> {
     Ok(MigrationAnalysis::analyze(sql)?.alterations)
 }
 
 /// Find the types, domains and table row types a migration renames, drops,
 /// moves to another schema, or restructures. See
 /// [`MigrationAnalysis::changed_types`].
-pub fn analyze_type_changes(sql: &str) -> Result<HashSet<QualifiedIdent>, Box<dyn std::error::Error>> {
+pub fn analyze_type_changes(sql: &str) -> Result<HashSet<QualifiedIdent>, Box<dyn std::error::Error + Send + Sync>> {
     Ok(MigrationAnalysis::analyze(sql)?.changed_types)
 }
 
@@ -447,7 +447,7 @@ fn token_text<'a>(sql: &'a str, tok: &pg_query::protobuf::ScanToken) -> Option<&
 /// Returns a vec of (original_sql, rewritten_sql) pairs. The original SQL is used
 /// to identify which statements to skip during the main migration, and the rewritten
 /// SQL (with IF NOT EXISTS) is executed in the pre-commit phase for idempotency.
-pub fn extract_enum_add_value_statements(sql: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+pub fn extract_enum_add_value_statements(sql: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
     let parsed = pg_query::parse(sql)?;
     let mut results = Vec::new();
 
@@ -477,7 +477,7 @@ pub fn extract_enum_add_value_statements(sql: &str) -> Result<Vec<(String, Strin
 mod tests {
     use super::*;
 
-    fn extract_altered_tables(sql: &str) -> Result<HashSet<QualifiedIdent>, Box<dyn std::error::Error>> {
+    fn extract_altered_tables(sql: &str) -> Result<HashSet<QualifiedIdent>, Box<dyn std::error::Error + Send + Sync>> {
         Ok(analyze_table_alterations(sql)?.into_keys().collect())
     }
 

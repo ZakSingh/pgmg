@@ -36,7 +36,7 @@ use crate::db::connection::connect_with_url;
 use crate::db::scanner::scan_migrations;
 use crate::db::test_utils::{build_connection_string, parse_connection_string, ConnectionComponents, TestDatabase};
 
-type BoxError = Box<dyn std::error::Error>;
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The built-in profile with no seed files: migrations and managed code only.
 pub const SCHEMA_PROFILE: &str = "schema";
@@ -843,6 +843,22 @@ mod tests {
         assert_eq!(clone_run_id("app", "app_test_1733300000000"), None);
         assert_eq!(clone_run_id("app", "app_test_0a1b2c3d_x"), None);
         assert_eq!(clone_run_id("app", "other_test_0a1b2c3d_17"), None);
+    }
+
+    /// A harness may hand these to `tokio::spawn`.
+    #[test]
+    fn futures_are_send() {
+        fn assert_send<T: Send>(_: &T) {}
+        let config = PgmgConfig::default();
+        assert_send(&Template::ensure(&config, "postgres://localhost/app", SCHEMA_PROFILE));
+        assert_send(&Template::rebuild(&config, "postgres://localhost/app", SCHEMA_PROFILE));
+        assert_send(&Template::list("postgres://localhost/app"));
+        assert_send(&crate::commands::apply::apply_migrations(&config));
+        assert_send(&crate::commands::execute_plan(None, None, String::new(), None));
+        fn clone_is_send(template: &Template) {
+            assert_send(&template.clone_db());
+        }
+        let _ = clone_is_send;
     }
 
     #[test]

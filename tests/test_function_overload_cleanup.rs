@@ -6,7 +6,7 @@ use pgmg::config::PgmgConfig;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_function_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_function_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Step 1: Create initial function with one parameter
@@ -93,7 +93,7 @@ async fn test_function_parameter_change_cleanup() -> Result<(), Box<dyn std::err
 }
 
 #[tokio::test]
-async fn test_function_parameter_type_change_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_function_parameter_type_change_cleanup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Step 1: Create initial function with integer parameter
@@ -159,7 +159,7 @@ async fn test_function_parameter_type_change_cleanup() -> Result<(), Box<dyn std
 }
 
 #[tokio::test]
-async fn test_procedure_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_procedure_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a test table first
@@ -238,7 +238,7 @@ async fn test_procedure_parameter_change_cleanup() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn test_aggregate_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_aggregate_parameter_change_cleanup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create state transition function first

@@ -55,7 +55,7 @@ impl TestDependencyMap {
 pub async fn analyze_test_file(
     path: &Path,
     builtin_catalog: &BuiltinCatalog,
-) -> Result<TestFile, Box<dyn std::error::Error>> {
+) -> Result<TestFile, Box<dyn std::error::Error + Send + Sync>> {
     // Read the test file
     let content = fs::read_to_string(path)?;
     
@@ -88,7 +88,7 @@ pub async fn analyze_test_file(
             }
             Err(e) => {
                 // Log warning but continue - some pgTAP functions might not parse correctly
-                eprintln!("Warning: Failed to analyze statement in test {}: {}", path.display(), e);
+                tracing::warn!("Failed to analyze statement in test {}: {}", path.display(), e);
             }
         }
     }
@@ -128,7 +128,7 @@ fn filter_pgtap_functions(mut deps: Dependencies) -> Dependencies {
 pub async fn scan_test_files(
     dir: &Path,
     builtin_catalog: &BuiltinCatalog,
-) -> Result<Vec<TestFile>, Box<dyn std::error::Error>> {
+) -> Result<Vec<TestFile>, Box<dyn std::error::Error + Send + Sync>> {
     let mut test_files = Vec::new();
     
     scan_directory_recursive(dir, &mut test_files, builtin_catalog).await?;
@@ -141,7 +141,7 @@ async fn scan_directory_recursive(
     dir: &Path,
     test_files: &mut Vec<TestFile>,
     builtin_catalog: &BuiltinCatalog,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let entries = fs::read_dir(dir)?;
     
     for entry in entries {
@@ -156,7 +156,7 @@ async fn scan_directory_recursive(
                 if file_name.ends_with(".test.sql") {
                     match analyze_test_file(&path, builtin_catalog).await {
                         Ok(test_file) => test_files.push(test_file),
-                        Err(e) => eprintln!("Warning: Failed to analyze test file {}: {}", path.display(), e),
+                        Err(e) => tracing::warn!("Failed to analyze test file {}: {}", path.display(), e),
                     }
                 }
             }

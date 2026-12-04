@@ -20,7 +20,7 @@ use indoc::indoc;
 use pgmg::commands::{execute_apply, execute_plan, ApplyResult, ChangeOperation, PlanResult};
 use pgmg::config::PgmgConfig;
 
-pub type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
 // ---------------------------------------------------------------------------
 // Harness
@@ -121,7 +121,7 @@ pub struct Evolution {
 
 impl Evolution {
     /// Build `base` from scratch in a new database.
-    pub async fn start(base: &Project) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn start(base: &Project) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let env = TestEnvironment::new().await?;
         base.write_to(&env)?;
         let result = apply(&env).await?;
@@ -131,7 +131,7 @@ impl Evolution {
 
     /// Move the database to `next` with an incremental apply, then check the
     /// outcome against a from-scratch build of `next`.
-    pub async fn advance(&self, next: &Project) -> Result<Step, Box<dyn std::error::Error>> {
+    pub async fn advance(&self, next: &Project) -> Result<Step, Box<dyn std::error::Error + Send + Sync>> {
         let before = object_identities(&self.env).await?;
 
         next.write_to(&self.env)?;
@@ -164,7 +164,7 @@ impl Evolution {
     }
 }
 
-pub async fn apply(env: &TestEnvironment) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+pub async fn apply(env: &TestEnvironment) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_apply(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -173,7 +173,7 @@ pub async fn apply(env: &TestEnvironment) -> Result<ApplyResult, Box<dyn std::er
     ).await
 }
 
-pub async fn plan_for(env: &TestEnvironment) -> Result<PlanResult, Box<dyn std::error::Error>> {
+pub async fn plan_for(env: &TestEnvironment) -> Result<PlanResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_plan(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -186,7 +186,7 @@ pub use plan_for as plan;
 
 /// OIDs of every view, materialized view, standalone index, function and
 /// trigger in the project's schemas, keyed by a readable name.
-pub async fn object_identities(env: &TestEnvironment) -> Result<BTreeMap<String, u32>, Box<dyn std::error::Error>> {
+pub async fn object_identities(env: &TestEnvironment) -> Result<BTreeMap<String, u32>, Box<dyn std::error::Error + Send + Sync>> {
     let rows = env.client.query(indoc! {r#"
         WITH ns AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'api', 'core'))
         SELECT CASE c.relkind WHEN 'v' THEN 'view ' WHEN 'm' THEN 'materialized view ' ELSE 'index ' END
@@ -207,7 +207,7 @@ pub async fn object_identities(env: &TestEnvironment) -> Result<BTreeMap<String,
 
 /// Everything about the schema that a fresh build and an incremental apply
 /// must agree on, with nothing that legitimately differs (OIDs, timestamps).
-pub async fn schema_fingerprint(env: &TestEnvironment) -> Result<BTreeMap<(String, String), String>, Box<dyn std::error::Error>> {
+pub async fn schema_fingerprint(env: &TestEnvironment) -> Result<BTreeMap<(String, String), String>, Box<dyn std::error::Error + Send + Sync>> {
     let rows = env.client.query(indoc! {r#"
         WITH ns AS (SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('public', 'api', 'core')),
         rel AS (SELECT c.oid, c.relkind, ns.nspname || '.' || c.relname AS name, c.relrowsecurity, c.relforcerowsecurity
@@ -287,7 +287,7 @@ pub async fn assert_same_schema(incremental: &TestEnvironment, fresh: &TestEnvir
     Ok(())
 }
 
-pub async fn count(env: &TestEnvironment, sql: &str) -> Result<i64, Box<dyn std::error::Error>> {
+pub async fn count(env: &TestEnvironment, sql: &str) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     Ok(env.client.query_one(sql, &[]).await?.get(0))
 }
 

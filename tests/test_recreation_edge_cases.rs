@@ -29,7 +29,7 @@ fn planned_update(step: &Step, name: &str) -> (bool, Severity) {
 
 /// Apply `next` on top of `evolution`, expecting it to fail and leave the
 /// database as it was. Returns the errors reported.
-async fn failed_apply(evolution: &Evolution, next: &Project) -> Result<String, Box<dyn std::error::Error>> {
+async fn failed_apply(evolution: &Evolution, next: &Project) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let before = schema_fingerprint(&evolution.env).await?;
     next.write_to(&evolution.env)?;
     let outcome = apply(&evolution.env).await;

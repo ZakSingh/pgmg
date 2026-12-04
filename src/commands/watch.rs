@@ -391,7 +391,7 @@ async fn process_db_changes(config: &WatchConfig, _paths: Vec<PathBuf>) -> Vec<O
 }
 
 /// Build test dependency map for the code directory
-async fn build_test_dependencies(code_dir: &Path) -> std::result::Result<TestDependencyMap, Box<dyn std::error::Error>> {
+async fn build_test_dependencies(code_dir: &Path) -> std::result::Result<TestDependencyMap, Box<dyn std::error::Error + Send + Sync>> {
     let builtin_catalog = BuiltinCatalog::new();
     let test_files = scan_test_files(code_dir, &builtin_catalog).await?;
     Ok(build_test_dependency_map(test_files))

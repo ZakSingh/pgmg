@@ -202,8 +202,8 @@ impl From<pg_query::Error> for PgmgError {
     }
 }
 
-impl From<Box<dyn std::error::Error>> for PgmgError {
-    fn from(err: Box<dyn std::error::Error>) -> Self {
+impl From<Box<dyn std::error::Error + Send + Sync>> for PgmgError {
+    fn from(err: Box<dyn std::error::Error + Send + Sync>) -> Self {
         PgmgError::Other(err.to_string())
     }
 }
@@ -557,7 +557,7 @@ impl Drop for DirectoryGuard {
     fn drop(&mut self) {
         if self.changed {
             if let Err(e) = env::set_current_dir(&self.original_dir) {
-                eprintln!("Warning: Failed to restore directory to {}: {}", 
+                tracing::warn!("Failed to restore directory to {}: {}", 
                          self.original_dir.display(), e);
                 // We can't return an error from Drop, so we just log the issue
             }

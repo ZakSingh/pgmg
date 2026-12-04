@@ -6,7 +6,7 @@ use pgmg::config::PgmgConfig;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_plpgsql_check_detects_errors() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plpgsql_check_detects_errors() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a function with an error (referencing non-existent column)
@@ -48,7 +48,7 @@ async fn test_plpgsql_check_detects_errors() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_plpgsql_check_disabled_in_prod_mode() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_plpgsql_check_disabled_in_prod_mode() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a function with an error

@@ -79,7 +79,7 @@ pub async fn execute_apply(
     code_dir: Option<PathBuf>,
     connection_string: String,
     config: &PgmgConfig,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_apply_with_test_mode(migrations_dir, code_dir, connection_string, config, false).await
 }
 
@@ -90,7 +90,7 @@ pub async fn execute_apply_with_test_mode(
     connection_string: String,
     config: &PgmgConfig,
     test_mode: bool,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_apply_with_lock_management(migrations_dir, code_dir, connection_string, config, test_mode).await
 }
 
@@ -104,7 +104,7 @@ pub async fn execute_apply_with_test_mode(
 /// use pgmg::{PgmgConfig, apply_migrations};
 /// use tracing_subscriber;
 ///
-/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// # async fn example() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 /// // Initialize tracing (you control the output format)
 /// tracing_subscriber::fmt::init();
 ///
@@ -115,7 +115,7 @@ pub async fn execute_apply_with_test_mode(
 /// ```
 pub async fn apply_migrations(
     config: &PgmgConfig,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     apply_migrations_with_options(config, None, None).await
 }
 
@@ -124,7 +124,7 @@ pub async fn apply_migrations_with_options(
     config: &PgmgConfig,
     migrations_dir: Option<PathBuf>,
     code_dir: Option<PathBuf>,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     use tracing::{info_span, Instrument};
     
     // Get connection string from config
@@ -200,7 +200,7 @@ async fn execute_apply_with_lock_management(
     connection_string: String,
     config: &PgmgConfig,
     test_mode: bool,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     // Parse base config from URL
     let mut db_config = DatabaseConfig::from_url(&connection_string)?;
 
@@ -226,7 +226,7 @@ async fn execute_apply_inner(
     connection_string: String,
     config: &PgmgConfig,
     test_mode: bool,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
 
     // Acquire advisory lock to prevent concurrent apply operations
     let mut lock_manager = AdvisoryLockManager::new(&connection_string);
@@ -277,7 +277,7 @@ async fn execute_apply_internal(
     config: &PgmgConfig,
     client: &mut tokio_postgres::Client,
     test_mode: bool,
-) -> Result<ApplyResult, Box<dyn std::error::Error>> {
+) -> Result<ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
 
     // Initialize state tracking
     let state_manager = StateManager::new(client);
@@ -351,7 +351,7 @@ async fn apply_planned_changes(
     test_mode: bool,
     plan_result: &PlanResult,
     apply_result: &mut ApplyResult,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Step 2: Determine if we should use transaction mode
     // Use auto-commit mode for fresh builds and test mode
     // This allows ALTER TYPE ADD VALUE and other non-transactional DDL
@@ -462,7 +462,7 @@ async fn apply_in_transaction(
     config: &PgmgConfig,
     test_mode: bool,
     pre_committed_enum_stmts: &HashSet<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let transaction = client.transaction().await?;
     execute_all_changes(&transaction, apply_result, plan_result,
                        migrations_dir, code_dir, config, test_mode,
@@ -499,7 +499,7 @@ async fn emit_apply_failed<C: GenericClient>(
     client: &C,
     plan_result: &PlanResult,
     apply_result: &ApplyResult,
-    error: &Box<dyn std::error::Error>,
+    error: &Box<dyn std::error::Error + Send + Sync>,
 ) {
     // Prefer the detailed per-operation errors recorded during the run over
     // the generic "Apply operation failed" the error itself carries.
@@ -599,7 +599,7 @@ async fn execute_all_changes<C: GenericClient>(
     config: &PgmgConfig,
     test_mode: bool,
     pre_committed_enum_stmts: &HashSet<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Step 2.5: Pre-drop managed objects if there are migrations
     // This unblocks migrations that would otherwise be blocked by dependent objects
     let mut pre_dropped_objects: HashSet<String> = HashSet::new();
@@ -997,7 +997,7 @@ async fn apply_migration<C: GenericClient>(
     migration_name: &str,
     test_mode: bool,
     pre_committed_enum_stmts: &HashSet<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let migration_path = migrations_dir.join(format!("{}.sql", migration_name));
     let migration_content = std::fs::read_to_string(&migration_path)?;
     
@@ -1014,7 +1014,7 @@ async fn apply_migration<C: GenericClient>(
         if !statement.sql.trim().is_empty() {
             // Skip pg_cron related statements in test mode
             if test_mode && should_skip_in_test_mode(&statement.sql) {
-                debug!("Skipping pg_cron statement in test mode: {}", statement.sql.lines().next().unwrap_or(""));
+                debug!("Skipping pg_cron extension statement in test mode: {}", statement.sql.lines().next().unwrap_or(""));
                 continue;
             }
             
@@ -1077,10 +1077,10 @@ async fn apply_create_object<C: GenericClient>(
     config: &PgmgConfig,
     test_mode: bool,
     in_place: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Skip pg_cron related objects in test mode
     if test_mode && should_skip_in_test_mode(&object.ddl_statement) {
-        debug!("Skipping pg_cron object in test mode: {}", object.qualified_name.name);
+        debug!("Skipping pg_cron extension object in test mode: {}", object.qualified_name.name);
         return Ok(());
     }
 
@@ -1138,7 +1138,7 @@ async fn apply_create_object<C: GenericClient>(
 async fn apply_drop_for_update<C: GenericClient>(
     client: &C,
     object: &SqlObject,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Handle special cases for object types that can't be dropped normally
     if object.object_type == ObjectType::Comment {
         // Comments can't be dropped, only set to NULL
@@ -1222,7 +1222,7 @@ async fn apply_delete_object<C: GenericClient>(
     client: &C,
     object_type: &ObjectType,
     object_name: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Parse the state name ("name:table" for triggers)
     let (qualified_name, trigger_table) = parse_state_object_name(object_type, object_name);
 
@@ -1339,7 +1339,7 @@ async fn apply_delete_object<C: GenericClient>(
 }
 
 
-fn generate_comment_null_statement_from_object(object: &SqlObject) -> Result<String, Box<dyn std::error::Error>> {
+fn generate_comment_null_statement_from_object(object: &SqlObject) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let comment_identifier = &object.qualified_name.name;
     
     // Parse comment identifiers like:
@@ -1386,7 +1386,7 @@ fn generate_comment_null_statement_from_object(object: &SqlObject) -> Result<Str
     }
 }
 
-fn generate_comment_null_statement(comment_identifier: &str) -> Result<String, Box<dyn std::error::Error>> {
+fn generate_comment_null_statement(comment_identifier: &str) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     // Parse comment identifiers like:
     // "table:users" -> "COMMENT ON TABLE users IS NULL"
     // "column:users.email" -> "COMMENT ON COLUMN users.email IS NULL"  
@@ -1507,7 +1507,7 @@ async fn update_object_hash<C: GenericClient>(
     object_name: &crate::sql::QualifiedIdent,
     trigger_table: Option<&crate::sql::QualifiedIdent>,
     ddl_hash: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let object_type_str = object_type_str(object_type);
     let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -1530,7 +1530,7 @@ async fn store_object_dependencies<C: GenericClient>(
     object_name: &crate::sql::QualifiedIdent,
     trigger_table: Option<&crate::sql::QualifiedIdent>,
     dependencies: &crate::sql::Dependencies,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let object_type_str = object_type_str(object_type);
     let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -1602,7 +1602,7 @@ async fn remove_object_from_state<C: GenericClient>(
     object_type: &ObjectType,
     object_name: &crate::sql::QualifiedIdent,
     trigger_table: Option<&crate::sql::QualifiedIdent>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let object_type_str = object_type_str(object_type);
     let qualified_name = state_object_name(object_type, object_name, trigger_table);
 
@@ -1694,7 +1694,7 @@ async fn get_object_oid<C: GenericClient>(
     client: &C,
     object_type: &ObjectType,
     qualified_name: &crate::sql::QualifiedIdent,
-) -> Result<u32, Box<dyn std::error::Error>> {
+) -> Result<u32, Box<dyn std::error::Error + Send + Sync>> {
     let (schema_name, object_name) = match &qualified_name.schema {
         Some(s) => (s.as_str(), qualified_name.name.as_str()),
         None => ("public", qualified_name.name.as_str()),
@@ -1805,7 +1805,7 @@ fn format_object_name(object: &SqlObject) -> String {
 
 /// Format a database error with full PostgreSQL details for better debugging.
 /// This extracts the error message, detail, hint, and error code from PostgreSQL errors.
-fn format_db_error_details(e: &Box<dyn std::error::Error>) -> String {
+fn format_db_error_details(e: &Box<dyn std::error::Error + Send + Sync>) -> String {
     // Try to downcast to tokio_postgres::Error
     if let Some(pg_err) = e.downcast_ref::<tokio_postgres::Error>() {
         if let Some(details) = crate::error::extract_postgres_error_details(pg_err) {
@@ -1827,7 +1827,7 @@ fn format_db_error_details(e: &Box<dyn std::error::Error>) -> String {
 async fn get_trigger_table_from_dependencies<C: GenericClient>(
     client: &C,
     trigger_name: &crate::sql::QualifiedIdent,
-) -> Result<String, Box<dyn std::error::Error>> {
+) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let qualified_trigger_name = match &trigger_name.schema {
         Some(schema) => format!("{}.{}", schema, trigger_name.name),
         None => trigger_name.name.clone(),
@@ -1952,31 +1952,14 @@ async fn is_aws_rds<C: GenericClient>(client: &C) -> bool {
     }
 }
 
-/// Check if a SQL statement should be skipped in test mode
+/// Whether a statement is skipped when building a test database: installing
+/// pg_cron, which PostgreSQL allows only in the database `cron.database_name`
+/// names. What the SQL then expects of a `cron` schema (`cron.schedule`,
+/// `cron.job`) is for the template prelude to stand in for.
 fn should_skip_in_test_mode(sql: &str) -> bool {
     let sql_lower = sql.to_lowercase();
-    
-    // Skip pg_cron extension creation
-    if sql_lower.contains("create extension") && sql_lower.contains("pg_cron") {
-        return true;
-    }
-    
-    // Skip comments on pg_cron extension
-    if sql_lower.contains("comment on extension") && sql_lower.contains("pg_cron") {
-        return true;
-    }
-    
-    // Skip cron.schedule calls
-    if sql_lower.contains("cron.schedule") {
-        return true;
-    }
-    
-    // Skip cron.unschedule calls
-    if sql_lower.contains("cron.unschedule") {
-        return true;
-    }
-    
-    false
+    (sql_lower.contains("create extension") || sql_lower.contains("comment on extension"))
+        && sql_lower.contains("pg_cron")
 }
 
 /// Check if a SQL statement is related to plpgsql_check and should be skipped on RDS

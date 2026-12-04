@@ -14,7 +14,7 @@ fn init_test_tracing() {
 }
 
 #[tokio::test]
-async fn test_apply_migrations_library_api() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_migrations_library_api() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;
@@ -54,7 +54,7 @@ async fn test_apply_migrations_library_api() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_apply_migrations_with_custom_directories() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_migrations_with_custom_directories() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;
@@ -121,7 +121,7 @@ async fn test_apply_migrations_with_custom_directories() -> Result<(), Box<dyn s
 }
 
 #[tokio::test]
-async fn test_apply_migrations_handles_errors() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_migrations_handles_errors() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;
@@ -165,7 +165,7 @@ async fn test_apply_migrations_handles_errors() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn test_apply_migrations_with_plpgsql_check() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_migrations_with_plpgsql_check() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;
@@ -215,7 +215,7 @@ async fn test_apply_migrations_with_plpgsql_check() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn test_migration_result_details() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_migration_result_details() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;
@@ -260,7 +260,7 @@ async fn test_migration_result_details() -> Result<(), Box<dyn std::error::Error
 }
 
 #[tokio::test]
-async fn test_migration_idempotency() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_migration_idempotency() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     init_test_tracing();
     
     let env = TestEnvironment::new().await?;

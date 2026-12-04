@@ -4,7 +4,7 @@ mod common;
 use common::TestEnvironment;
 
 #[tokio::test]
-async fn test_trigger_comment_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_trigger_comment_cleanup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Create a table

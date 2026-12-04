@@ -68,15 +68,15 @@ const JOB_V1: &str =
 const JOB_V2: &str =
     "SELECT cron.schedule('refresh_counts_job', '*/10 * * * *', 'SELECT refresh_counts()');\n";
 
-async fn calls(env: &TestEnvironment, fn_name: &str) -> Result<i64, Box<dyn std::error::Error>> {
+async fn calls(env: &TestEnvironment, fn_name: &str) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     env.query_scalar(&format!("SELECT count(*) FROM cron.calls WHERE fn = '{}'", fn_name)).await
 }
 
-async fn jobid(env: &TestEnvironment, name: &str) -> Result<i64, Box<dyn std::error::Error>> {
+async fn jobid(env: &TestEnvironment, name: &str) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     env.query_scalar(&format!("SELECT jobid FROM cron.job WHERE jobname = '{}'", name)).await
 }
 
-async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box<dyn std::error::Error>> {
+async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_apply(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -85,7 +85,7 @@ async fn apply(env: &TestEnvironment) -> Result<pgmg::commands::ApplyResult, Box
     ).await
 }
 
-async fn plan(env: &TestEnvironment) -> Result<pgmg::commands::PlanResult, Box<dyn std::error::Error>> {
+async fn plan(env: &TestEnvironment) -> Result<pgmg::commands::PlanResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_plan(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -104,7 +104,7 @@ fn cron_job_changes(plan: &pgmg::commands::PlanResult) -> Vec<&ChangeOperation> 
 }
 
 /// Function + job scheduled once; returns the job's id.
-async fn bootstrap(env: &TestEnvironment) -> Result<i64, Box<dyn std::error::Error>> {
+async fn bootstrap(env: &TestEnvironment) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     env.execute_sql(FAKE_PG_CRON).await?;
     env.write_sql_file("refresh_counts.sql", FUNCTION_V1).await?;
     env.write_sql_file("refresh_counts_job.sql", JOB_V1).await?;
@@ -122,7 +122,7 @@ async fn bootstrap(env: &TestEnvironment) -> Result<i64, Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn test_function_change_does_not_reschedule_dependent_cron_job() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_function_change_does_not_reschedule_dependent_cron_job() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     let id = bootstrap(&env).await?;
 
@@ -147,7 +147,7 @@ async fn test_function_change_does_not_reschedule_dependent_cron_job() -> Result
 }
 
 #[tokio::test]
-async fn test_cron_job_change_upserts_without_unschedule() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_cron_job_change_upserts_without_unschedule() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     let id = bootstrap(&env).await?;
 
@@ -173,7 +173,7 @@ async fn test_cron_job_change_upserts_without_unschedule() -> Result<(), Box<dyn
 }
 
 #[tokio::test]
-async fn test_deleting_function_still_used_by_cron_job_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_deleting_function_still_used_by_cron_job_is_rejected() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     bootstrap(&env).await?;
 
@@ -187,7 +187,7 @@ async fn test_deleting_function_still_used_by_cron_job_is_rejected() -> Result<(
 }
 
 #[tokio::test]
-async fn test_deleting_cron_job_file_unschedules() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_deleting_cron_job_file_unschedules() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     bootstrap(&env).await?;
 
@@ -210,7 +210,7 @@ async fn test_deleting_cron_job_file_unschedules() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn test_deleting_cron_job_tolerates_missing_row() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_deleting_cron_job_tolerates_missing_row() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     bootstrap(&env).await?;
 
@@ -231,7 +231,7 @@ async fn test_deleting_cron_job_tolerates_missing_row() -> Result<(), Box<dyn st
 }
 
 #[tokio::test]
-async fn test_migration_altering_table_does_not_reschedule_cron_job() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_migration_altering_table_does_not_reschedule_cron_job() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     env.execute_sql(FAKE_PG_CRON).await?;
 

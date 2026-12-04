@@ -19,7 +19,7 @@ async fn track_object(
     object_type: &str,
     state_name: &str,
     ddl: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     env.execute_sql(ddl).await?;
     record_state(env, object_type, state_name, ddl).await
 }
@@ -30,7 +30,7 @@ async fn record_state(
     object_type: &str,
     state_name: &str,
     ddl: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let hash = calculate_ddl_hash(ddl);
     env.client
         .execute(
@@ -42,12 +42,12 @@ async fn record_state(
     Ok(())
 }
 
-async fn init_state(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error>> {
+async fn init_state(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     pgmg::StateManager::new(&env.client).initialize().await?;
     Ok(())
 }
 
-async fn plan(env: &TestEnvironment) -> Result<pgmg::commands::PlanResult, Box<dyn std::error::Error>> {
+async fn plan(env: &TestEnvironment) -> Result<pgmg::commands::PlanResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_plan(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -57,7 +57,7 @@ async fn plan(env: &TestEnvironment) -> Result<pgmg::commands::PlanResult, Box<d
     .await
 }
 
-async fn apply(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error>> {
+async fn apply(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     execute_apply(
         Some(env.migrations_dir.clone()),
         Some(env.sql_dir.clone()),
@@ -69,7 +69,7 @@ async fn apply(env: &TestEnvironment) -> Result<(), Box<dyn std::error::Error>> 
 }
 
 #[tokio::test]
-async fn function_body_only_edit_is_safe() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_body_only_edit_is_safe() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -95,7 +95,7 @@ async fn function_body_only_edit_is_safe() -> Result<(), Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn function_recreated_with_the_same_interface_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_recreated_with_the_same_interface_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -122,7 +122,7 @@ async fn function_recreated_with_the_same_interface_is_transient() -> Result<(),
 }
 
 #[tokio::test]
-async fn function_signature_change_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_signature_change_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -147,7 +147,7 @@ async fn function_signature_change_is_breaking() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
-async fn function_added_argument_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_added_argument_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -173,7 +173,7 @@ async fn function_added_argument_is_breaking() -> Result<(), Box<dyn std::error:
 /// the new one has a default. PostgreSQL sees a different function, so it is
 /// dropped and created, never replaced in place.
 #[tokio::test]
-async fn function_added_argument_with_a_default_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_added_argument_with_a_default_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -207,7 +207,7 @@ async fn function_added_argument_with_a_default_is_transient() -> Result<(), Box
 }
 
 #[tokio::test]
-async fn function_argument_changes_that_strand_old_calls_are_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_argument_changes_that_strand_old_calls_are_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -244,7 +244,7 @@ async fn function_argument_changes_that_strand_old_calls_are_breaking() -> Resul
 }
 
 #[tokio::test]
-async fn function_result_columns_added_is_transient_and_removed_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_result_columns_added_is_transient_and_removed_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -279,7 +279,7 @@ async fn function_result_columns_added_is_transient_and_removed_is_breaking() ->
 
 /// One OUT parameter is a scalar result; a second turns it into a row.
 #[tokio::test]
-async fn second_out_parameter_on_a_scalar_result_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn second_out_parameter_on_a_scalar_result_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -302,7 +302,7 @@ async fn second_out_parameter_on_a_scalar_result_is_breaking() -> Result<(), Box
 }
 
 #[tokio::test]
-async fn function_param_rename_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn function_param_rename_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -326,7 +326,7 @@ async fn function_param_rename_is_breaking() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn new_view_is_safe() -> Result<(), Box<dyn std::error::Error>> {
+async fn new_view_is_safe() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -342,7 +342,7 @@ async fn new_view_is_safe() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn view_body_only_change_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_body_only_change_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -370,7 +370,7 @@ async fn view_body_only_change_is_transient() -> Result<(), Box<dyn std::error::
 /// A client describing a query is told a domain column's base type, never the
 /// domain, so a view over domain-typed columns has to be compared that way.
 #[tokio::test]
-async fn view_with_domain_columns_is_transient_when_only_its_body_changes() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_with_domain_columns_is_transient_when_only_its_body_changes() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -400,7 +400,7 @@ async fn view_with_domain_columns_is_transient_when_only_its_body_changes() -> R
 }
 
 #[tokio::test]
-async fn view_column_changing_base_type_under_a_domain_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_column_changing_base_type_under_a_domain_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -419,7 +419,7 @@ async fn view_column_changing_base_type_under_a_domain_is_breaking() -> Result<(
 }
 
 #[tokio::test]
-async fn view_columns_added_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_columns_added_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -444,7 +444,7 @@ async fn view_columns_added_is_transient() -> Result<(), Box<dyn std::error::Err
 }
 
 #[tokio::test]
-async fn view_existing_column_changes_are_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_existing_column_changes_are_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -472,7 +472,7 @@ async fn view_existing_column_changes_are_breaking() -> Result<(), Box<dyn std::
 }
 
 #[tokio::test]
-async fn enum_append_is_transient_and_removal_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn enum_append_is_transient_and_removal_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -489,7 +489,7 @@ async fn enum_append_is_transient_and_removal_is_breaking() -> Result<(), Box<dy
 }
 
 #[tokio::test]
-async fn composite_attr_add_is_transient_and_removal_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn composite_attr_add_is_transient_and_removal_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -518,7 +518,7 @@ async fn composite_attr_add_is_transient_and_removal_is_breaking() -> Result<(),
 }
 
 #[tokio::test]
-async fn migration_severity_follows_statements() -> Result<(), Box<dyn std::error::Error>> {
+async fn migration_severity_follows_statements() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
     env.execute_sql("CREATE TABLE users (id int);").await?;
@@ -550,7 +550,7 @@ async fn migration_severity_follows_statements() -> Result<(), Box<dyn std::erro
 }
 
 #[tokio::test]
-async fn deleted_view_is_breaking_and_deleted_index_is_safe() -> Result<(), Box<dyn std::error::Error>> {
+async fn deleted_view_is_breaking_and_deleted_index_is_safe() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -567,7 +567,7 @@ async fn deleted_view_is_breaking_and_deleted_index_is_safe() -> Result<(), Box<
 }
 
 #[tokio::test]
-async fn migration_cascade_keeps_breaking_rollup() -> Result<(), Box<dyn std::error::Error>> {
+async fn migration_cascade_keeps_breaking_rollup() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -596,7 +596,7 @@ async fn migration_cascade_keeps_breaking_rollup() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn empty_plan_is_safe() -> Result<(), Box<dyn std::error::Error>> {
+async fn empty_plan_is_safe() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     let plan = plan(&env).await?;
@@ -612,7 +612,7 @@ async fn empty_plan_is_safe() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn apply_initiated_notify_carries_severity() -> Result<(), Box<dyn std::error::Error>> {
+async fn apply_initiated_notify_carries_severity() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Baseline apply so the next one runs against tracked state
@@ -675,7 +675,7 @@ async fn apply_initiated_notify_carries_severity() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn apply_failed_notify_pairs_with_initiated() -> Result<(), Box<dyn std::error::Error>> {
+async fn apply_failed_notify_pairs_with_initiated() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Baseline apply so the next one runs against tracked state
@@ -746,7 +746,7 @@ async fn apply_failed_notify_pairs_with_initiated() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn unclassifiable_update_defaults_to_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn unclassifiable_update_defaults_to_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -775,7 +775,7 @@ async fn unclassifiable_update_defaults_to_breaking() -> Result<(), Box<dyn std:
 // Views that use something the same apply adds
 // ---------------------------------------------------------------------------
 
-async fn shadow_schemas_left_behind(env: &TestEnvironment) -> Result<i64, Box<dyn std::error::Error>> {
+async fn shadow_schemas_left_behind(env: &TestEnvironment) -> Result<i64, Box<dyn std::error::Error + Send + Sync>> {
     Ok(env
         .client
         .query_one("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'pgmg_shadow%'", &[])
@@ -787,7 +787,7 @@ async fn shadow_schemas_left_behind(env: &TestEnvironment) -> Result<i64, Box<dy
 /// it. The view's new query cannot be prepared before the apply, so its shape
 /// has to come from stand-ins.
 #[tokio::test]
-async fn view_exposing_a_column_the_migration_adds_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_exposing_a_column_the_migration_adds_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -827,7 +827,7 @@ async fn view_exposing_a_column_the_migration_adds_is_transient() -> Result<(), 
 /// The new column travels through a chain of views in two schemas, and one of
 /// them is a materialized view.
 #[tokio::test]
-async fn views_downstream_of_a_view_that_gains_a_column_are_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn views_downstream_of_a_view_that_gains_a_column_are_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -858,7 +858,7 @@ async fn views_downstream_of_a_view_that_gains_a_column_are_transient() -> Resul
 
 /// The added column is of a type the same migration creates.
 #[tokio::test]
-async fn view_exposing_a_new_column_of_a_new_type_is_transient() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_exposing_a_new_column_of_a_new_type_is_transient() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -895,7 +895,7 @@ async fn view_exposing_a_new_column_of_a_new_type_is_transient() -> Result<(), B
 
 /// Using a new column does not excuse what the view does to its old ones.
 #[tokio::test]
-async fn view_using_a_new_column_while_changing_old_ones_is_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_using_a_new_column_while_changing_old_ones_is_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 
@@ -920,7 +920,7 @@ async fn view_using_a_new_column_while_changing_old_ones_is_breaking() -> Result
 
 /// When no stand-in can be built, the conservative answer stands.
 #[tokio::test]
-async fn view_that_cannot_be_checked_stays_breaking() -> Result<(), Box<dyn std::error::Error>> {
+async fn view_that_cannot_be_checked_stays_breaking() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     init_state(&env).await?;
 

@@ -44,7 +44,7 @@ pub async fn execute_test(
     tap_output: bool,
     quiet: bool,
     config: &crate::config::PgmgConfig,
-) -> Result<TestResult, Box<dyn std::error::Error>> {
+) -> Result<TestResult, Box<dyn std::error::Error + Send + Sync>> {
     execute_test_with_options(path, connection_string, tap_output, !quiet, quiet, config).await
 }
 
@@ -55,7 +55,7 @@ pub async fn execute_test_with_options(
     show_immediate_results: bool,
     quiet: bool,
     config: &crate::config::PgmgConfig,
-) -> Result<TestResult, Box<dyn std::error::Error>> {
+) -> Result<TestResult, Box<dyn std::error::Error + Send + Sync>> {
     let start_time = Instant::now();
     
     // Discover test files
@@ -136,7 +136,7 @@ pub async fn execute_test_with_options(
             let _ = client.simple_query("ROLLBACK").await;
         }
         
-        Ok::<_, Box<dyn std::error::Error>>(TestResult {
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(TestResult {
             tests_run: total_run,
             tests_passed: total_passed,
             tests_failed: total_failed,
@@ -146,7 +146,9 @@ pub async fn execute_test_with_options(
         })
     }.await;
     
-    // Clean up test database regardless of test outcome
+    // Clean up test database regardless of test outcome. The drop terminates
+    // whatever sessions are left on it, so this one is closed first.
+    drop(client);
     println!("\n{} Cleaning up test database...", "→".cyan());
     if let Err(e) = test_db.cleanup().await {
         eprintln!("{} Failed to drop test database: {}", "Warning:".yellow(), e);
@@ -158,7 +160,7 @@ pub async fn execute_test_with_options(
     test_result
 }
 
-fn discover_test_files(path: Option<PathBuf>) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+fn discover_test_files(path: Option<PathBuf>) -> Result<Vec<PathBuf>, Box<dyn std::error::Error + Send + Sync>> {
     let search_path = match path {
         Some(p) => p,
         None => {
@@ -189,7 +191,7 @@ fn discover_test_files(path: Option<PathBuf>) -> Result<Vec<PathBuf>, Box<dyn st
     Ok(test_files)
 }
 
-fn find_test_files_recursive(dir: &Path, test_files: &mut Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+fn find_test_files_recursive(dir: &Path, test_files: &mut Vec<PathBuf>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let entries = fs::read_dir(dir)?;
     
     for entry in entries {
@@ -210,7 +212,7 @@ fn find_test_files_recursive(dir: &Path, test_files: &mut Vec<PathBuf>) -> Resul
     Ok(())
 }
 
-async fn check_pgtap_availability(client: &tokio_postgres::Client) -> Result<(), Box<dyn std::error::Error>> {
+async fn check_pgtap_availability(client: &tokio_postgres::Client) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Check if pgTAP extension is available
     let query = "SELECT 1 FROM pg_available_extensions WHERE name = 'pgtap'";
     let rows = client.query(query, &[]).await?;
@@ -227,7 +229,7 @@ async fn run_test_file(
     test_file: &Path,
     show_tap_output: bool,
     quiet: bool,
-) -> Result<TestFileResult, Box<dyn std::error::Error>> {
+) -> Result<TestFileResult, Box<dyn std::error::Error + Send + Sync>> {
     let start_time = Instant::now();
     
     // Read test file content
@@ -443,7 +445,7 @@ struct ParsedTapResults {
     failures: Vec<TestFailure>,
 }
 
-fn parse_tap_output(tap_output: &str, quiet: bool) -> Result<ParsedTapResults, Box<dyn std::error::Error>> {
+fn parse_tap_output(tap_output: &str, quiet: bool) -> Result<ParsedTapResults, Box<dyn std::error::Error + Send + Sync>> {
     let mut test_count = 0;
     let mut passed_count = 0;
     let mut failed_count = 0;

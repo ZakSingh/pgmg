@@ -6,7 +6,7 @@ use pgmg::config::PgmgConfig;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_apply_new_migrations() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_new_migrations() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create migration files
@@ -39,7 +39,7 @@ async fn test_apply_new_migrations() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_apply_idempotency() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_idempotency() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create migration file
@@ -75,7 +75,7 @@ async fn test_apply_idempotency() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_apply_creates_sql_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_creates_sql_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // First create dependent tables
@@ -113,7 +113,7 @@ async fn test_apply_creates_sql_objects() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[tokio::test]
-async fn test_apply_updates_modified_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_updates_modified_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create initial view
@@ -161,7 +161,7 @@ async fn test_apply_updates_modified_objects() -> Result<(), Box<dyn std::error:
 }
 
 #[tokio::test]
-async fn test_apply_deletes_removed_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_deletes_removed_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initialize state tables first
@@ -215,7 +215,7 @@ async fn test_apply_deletes_removed_objects() -> Result<(), Box<dyn std::error::
 }
 
 #[tokio::test]
-async fn test_apply_rollback_on_migration_error() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_rollback_on_migration_error() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Pre-seed database with a successful migration so it's not a "fresh build"
@@ -256,7 +256,7 @@ async fn test_apply_rollback_on_migration_error() -> Result<(), Box<dyn std::err
 }
 
 #[tokio::test]
-async fn test_apply_rollback_on_object_error() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_rollback_on_object_error() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
 
     // Pre-seed database with a successful migration so it's not a "fresh build"
@@ -299,7 +299,7 @@ async fn test_apply_rollback_on_object_error() -> Result<(), Box<dyn std::error:
 }
 
 #[tokio::test]
-async fn test_apply_with_complex_dependencies() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_with_complex_dependencies() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create migrations for tables
@@ -335,7 +335,7 @@ async fn test_apply_with_complex_dependencies() -> Result<(), Box<dyn std::error
 }
 
 #[tokio::test]
-async fn test_apply_mixed_migrations_and_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_mixed_migrations_and_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create migrations
@@ -369,7 +369,7 @@ async fn test_apply_mixed_migrations_and_objects() -> Result<(), Box<dyn std::er
 }
 
 #[tokio::test]
-async fn test_apply_twice_is_idempotent() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_apply_twice_is_idempotent() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create files

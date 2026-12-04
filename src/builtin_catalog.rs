@@ -21,7 +21,7 @@ impl BuiltinCatalog {
     }
 
     /// Load built-in objects from a PostgreSQL database
-    pub async fn from_database(client: &Client) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn from_database(client: &Client) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut catalog = Self::new();
         
         // Query built-in functions
@@ -36,7 +36,7 @@ impl BuiltinCatalog {
         Ok(catalog)
     }
     
-    async fn load_builtin_functions(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error>> {
+    async fn load_builtin_functions(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Query for built-in functions from pg_catalog
         // We exclude aggregate functions as they're handled separately
         let query = r#"
@@ -130,7 +130,7 @@ impl BuiltinCatalog {
         Ok(())
     }
     
-    async fn load_builtin_types(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error>> {
+    async fn load_builtin_types(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Query for built-in types
         let query = r#"
             SELECT 
@@ -159,7 +159,7 @@ impl BuiltinCatalog {
         Ok(())
     }
     
-    async fn load_builtin_relations(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error>> {
+    async fn load_builtin_relations(&mut self, client: &Client) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Query for built-in tables and views
         let query = r#"
             SELECT 

@@ -25,7 +25,7 @@ pub struct PlpgsqlCheckError {
 }
 
 /// Check if the plpgsql_check extension is installed
-pub async fn is_plpgsql_check_available<C>(client: &C) -> Result<bool, Box<dyn std::error::Error>>
+pub async fn is_plpgsql_check_available<C>(client: &C) -> Result<bool, Box<dyn std::error::Error + Send + Sync>>
 where
     C: tokio_postgres::GenericClient,
 {
@@ -48,7 +48,7 @@ pub async fn check_all_functions<C>(
     client: &C,
     schema_filter: Option<&[String]>,
     function_name_filter: Option<&str>,
-) -> Result<(Vec<PlpgsqlCheckResult>, usize), Box<dyn std::error::Error>>
+) -> Result<(Vec<PlpgsqlCheckResult>, usize), Box<dyn std::error::Error + Send + Sync>>
 where
     C: tokio_postgres::GenericClient,
 {
@@ -187,7 +187,7 @@ where
 pub async fn check_modified_functions<C>(
     client: &C,
     modified_objects: &[&SqlObject],
-) -> Result<Vec<PlpgsqlCheckError>, Box<dyn std::error::Error>>
+) -> Result<Vec<PlpgsqlCheckError>, Box<dyn std::error::Error + Send + Sync>>
 where
     C: tokio_postgres::GenericClient,
 {
@@ -204,8 +204,7 @@ where
     
     // Check if extension is available
     if !is_plpgsql_check_available(client).await? {
-        eprintln!("{}: plpgsql_check extension is not installed. Skipping function/procedure checks.", 
-            "Warning".yellow().bold());
+        tracing::warn!("plpgsql_check extension is not installed. Skipping function/procedure checks.");
         return Ok(errors);
     }
     
@@ -273,7 +272,7 @@ pub async fn check_soft_dependent_functions<C>(
     dependency_graph: &crate::analysis::DependencyGraph,
     modified_objects: &[&SqlObject],
     all_file_objects: &[SqlObject],
-) -> Result<Vec<PlpgsqlCheckError>, Box<dyn std::error::Error>>
+) -> Result<Vec<PlpgsqlCheckError>, Box<dyn std::error::Error + Send + Sync>>
 where
     C: tokio_postgres::GenericClient,
 {

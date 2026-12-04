@@ -15,7 +15,7 @@ pub async fn execute_new(
     name: Option<String>,
     migrations_dir: Option<PathBuf>,
     config: &PgmgConfig,
-) -> Result<NewResult, Box<dyn std::error::Error>> {
+) -> Result<NewResult, Box<dyn std::error::Error + Send + Sync>> {
     // Get migrations directory
     let migrations_dir = migrations_dir
         .or_else(|| config.migrations_dir.clone())

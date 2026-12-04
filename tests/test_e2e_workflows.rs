@@ -7,7 +7,7 @@ use pgmg::config::PgmgConfig;
 use indoc::indoc;
 
 #[tokio::test]
-async fn test_e2e_plan_apply_plan_workflow() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_plan_apply_plan_workflow() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create initial files
@@ -53,7 +53,7 @@ async fn test_e2e_plan_apply_plan_workflow() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_e2e_incremental_changes() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_incremental_changes() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Initial setup
@@ -126,7 +126,7 @@ async fn test_e2e_incremental_changes() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[tokio::test]
-async fn test_e2e_object_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_object_lifecycle() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create base table
@@ -187,7 +187,7 @@ async fn test_e2e_object_lifecycle() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[tokio::test]
-async fn test_e2e_complex_dependency_chain() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_complex_dependency_chain() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create a complex dependency chain:
@@ -245,7 +245,7 @@ async fn test_e2e_complex_dependency_chain() -> Result<(), Box<dyn std::error::E
 }
 
 #[tokio::test]
-async fn test_e2e_migration_and_dependent_objects() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_migration_and_dependent_objects() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Scenario: Migration creates table, then objects depend on it
@@ -307,7 +307,7 @@ async fn test_e2e_migration_and_dependent_objects() -> Result<(), Box<dyn std::e
 }
 
 #[tokio::test]
-async fn test_e2e_error_recovery() -> Result<(), Box<dyn std::error::Error>> {
+async fn test_e2e_error_recovery() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let env = TestEnvironment::new().await?;
     
     // Create initial valid state

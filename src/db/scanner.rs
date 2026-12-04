@@ -8,7 +8,7 @@ use pg_query;
 pub async fn scan_sql_files(
     directory: &Path,
     builtin_catalog: &BuiltinCatalog,
-) -> Result<Vec<SqlObject>, Box<dyn std::error::Error>> {
+) -> Result<Vec<SqlObject>, Box<dyn std::error::Error + Send + Sync>> {
     let mut sql_objects = Vec::new();
     
     scan_directory_recursive(directory, &mut sql_objects, builtin_catalog, directory)?;
@@ -21,7 +21,7 @@ fn scan_directory_recursive(
     sql_objects: &mut Vec<SqlObject>,
     builtin_catalog: &BuiltinCatalog,
     _base_path: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let entries = fs::read_dir(dir)?;
     
     // Collect and sort entries to ensure deterministic ordering
@@ -47,7 +47,7 @@ fn scan_directory_recursive(
             
             // Process .sql files
             if let Err(e) = process_sql_file(&path, sql_objects, builtin_catalog, _base_path) {
-                eprintln!("Warning: Failed to process {}: {}", path.display(), e);
+                tracing::warn!("Failed to process {}: {}", path.display(), e);
                 continue;
             }
         }
@@ -61,7 +61,7 @@ fn process_sql_file(
     sql_objects: &mut Vec<SqlObject>,
     _builtin_catalog: &BuiltinCatalog,
     _base_path: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Read file content
     let content = fs::read_to_string(file_path)?;
     
@@ -94,7 +94,7 @@ fn process_sql_file(
 fn warn_unprocessable_statement(
     file_path: &Path,
     statement: &crate::sql::splitter::SqlStatement,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let relative_path = file_path.strip_prefix(std::env::current_dir().unwrap_or_default())
         .unwrap_or(file_path);
     
@@ -177,7 +177,7 @@ fn create_sql_preview(sql: &str) -> String {
 /// Scan migrations directory for migration files
 pub async fn scan_migrations(
     migrations_dir: &Path,
-) -> Result<Vec<MigrationFile>, Box<dyn std::error::Error>> {
+) -> Result<Vec<MigrationFile>, Box<dyn std::error::Error + Send + Sync>> {
     let mut migrations = Vec::new();
     
     if !migrations_dir.exists() {
@@ -213,7 +213,7 @@ pub struct MigrationFile {
 }
 
 impl MigrationFile {
-    pub fn read_content(&self) -> Result<String, Box<dyn std::error::Error>> {
+    pub fn read_content(&self) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
         Ok(fs::read_to_string(&self.path)?)
     }
 }

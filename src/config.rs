@@ -84,9 +84,25 @@ pub struct TlsConfigSection {
     pub sslkey: Option<PathBuf>,
 }
 
+/// The optional sections of the sample configuration, commented out.
+const SAMPLE_TEMPLATE_SECTIONS: &str = r#"
+# Test databases are cloned from templates pgmg builds from the SQL on disk
+# (see "Template Databases" in the README).
+# [template]
+# prelude = "sql/test_prelude.sql"   # run in a new template before the migrations
+# keep = 3                           # templates kept per profile
+# clone_strategy = "file_copy"       # STRATEGY of the cloning CREATE DATABASE
+# clone_tablespace = "fast_disk"
+
+# The seed files a template of a profile holds, relative to seed_dir, in order.
+# `pgmg seed --profile test` runs the same files against a database.
+# [profiles.test]
+# seeds = ["01_catalog.sql", "02_rates.sql"]
+"#;
+
 impl PgmgConfig {
     /// Load configuration from pgmg.toml file in current directory
-    pub fn load_from_file() -> Result<Option<Self>, Box<dyn std::error::Error>> {
+    pub fn load_from_file() -> Result<Option<Self>, Box<dyn std::error::Error + Send + Sync>> {
         let config_path = PathBuf::from("pgmg.toml");
         
         if !config_path.exists() {
@@ -102,7 +118,7 @@ impl PgmgConfig {
     /// Load `pgmg.toml` from `dir`, with the relative paths in it resolved
     /// against `dir` rather than the current directory: for a program that
     /// links pgmg and does not run from the project's directory.
-    pub fn load_from_dir(dir: &Path) -> Result<Option<Self>, Box<dyn std::error::Error>> {
+    pub fn load_from_dir(dir: &Path) -> Result<Option<Self>, Box<dyn std::error::Error + Send + Sync>> {
         let config_path = dir.join("pgmg.toml");
 
         if !config_path.exists() {
@@ -223,7 +239,7 @@ impl PgmgConfig {
     }
     
     /// Create a sample configuration file
-    pub fn write_sample_config() -> Result<(), Box<dyn std::error::Error>> {
+    pub fn write_sample_config() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let sample_config = PgmgConfig {
             connection_string: Some("postgres://user:password@localhost:5432/database".to_string()),
             migrations_dir: Some(PathBuf::from("migrations")),
@@ -238,14 +254,14 @@ impl PgmgConfig {
             profiles: None,
         };
         
-        let content = toml::to_string_pretty(&sample_config)?;
+        let content = toml::to_string_pretty(&sample_config)? + SAMPLE_TEMPLATE_SECTIONS;
         fs::write("pgmg.toml.example", content)?;
         
         Ok(())
     }
     
     /// Build TLS configuration from the config
-    pub fn build_tls_config(&self) -> Result<TlsConfig, Box<dyn std::error::Error>> {
+    pub fn build_tls_config(&self) -> Result<TlsConfig, Box<dyn std::error::Error + Send + Sync>> {
         let mut tls_config = TlsConfig::default();
         
         if let Some(tls_section) = &self.tls {
@@ -273,7 +289,7 @@ impl PgmgConfig {
 impl PgmgConfig {
     /// The seed files of a profile, resolved against `seed_dir`. The profile
     /// `schema` is built in and has none.
-    pub fn profile_seed_files(&self, profile: &str) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    pub fn profile_seed_files(&self, profile: &str) -> Result<Vec<PathBuf>, Box<dyn std::error::Error + Send + Sync>> {
         let Some(section) = self.profiles.as_ref().and_then(|profiles| profiles.get(profile)) else {
             if profile == crate::db::template::SCHEMA_PROFILE {
                 return Ok(Vec::new());

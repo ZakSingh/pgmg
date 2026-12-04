@@ -19,7 +19,7 @@ pub async fn get_existing_function_signatures<C: GenericClient>(
     client: &C,
     object_type: &ObjectType,
     qualified_name: &crate::sql::QualifiedIdent,
-) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
     let (schema_name, function_name) = match &qualified_name.schema {
         Some(s) => (s.as_str(), qualified_name.name.as_str()),
         None => ("public", qualified_name.name.as_str()),

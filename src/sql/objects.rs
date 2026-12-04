@@ -113,7 +113,7 @@ impl SqlObject {
 }
 
 /// Parse a SQL statement once and extract all necessary information
-pub fn parse_sql_object(statement: &str) -> Result<Option<ParsedSqlObject>, Box<dyn std::error::Error>> {
+pub fn parse_sql_object(statement: &str) -> Result<Option<ParsedSqlObject>, Box<dyn std::error::Error + Send + Sync>> {
     // Parse the statement once
     let parsed = pg_query::parse(statement)?;
     
@@ -375,7 +375,7 @@ pub fn parse_sql_object(statement: &str) -> Result<Option<ParsedSqlObject>, Box<
 }
 
 /// Extract qualified name from a RangeVar
-fn extract_range_var_name(range_var: &Option<pg_query::protobuf::RangeVar>) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_range_var_name(range_var: &Option<pg_query::protobuf::RangeVar>) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     if let Some(rv) = range_var {
         let name = if !rv.schemaname.is_empty() {
             QualifiedIdent::new(Some(rv.schemaname.clone()), rv.relname.clone())
@@ -389,17 +389,17 @@ fn extract_range_var_name(range_var: &Option<pg_query::protobuf::RangeVar>) -> R
 }
 
 /// Extract qualified name from an IntoClause (for materialized views)
-fn extract_into_clause_name(into: &pg_query::protobuf::IntoClause) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_into_clause_name(into: &pg_query::protobuf::IntoClause) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     extract_range_var_name(&into.rel)
 }
 
 /// Extract name from a list of nodes (used for functions, types, etc)
-fn extract_name_from_list(names: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_name_from_list(names: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     extract_function_name_from_list(names)
 }
 
 /// Extract function name from a list of nodes
-fn extract_function_name_from_list(names: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_function_name_from_list(names: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     let parts: Vec<String> = names.iter()
         .filter_map(|node| {
             if let Some(pg_query::NodeEnum::String(s)) = &node.node {
@@ -418,18 +418,18 @@ fn extract_function_name_from_list(names: &[pg_query::protobuf::Node]) -> Result
 }
 
 /// Extract qualified name from a DefineStmt defname list
-fn extract_defname(defname: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_defname(defname: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     extract_function_name_from_list(defname)
 }
 
 /// Extract dependencies from an already-parsed statement with original SQL for PL/pgSQL analysis
-fn extract_dependencies_from_parsed_with_sql(parsed: &pg_query::ParseResult, original_sql: &str) -> Result<Dependencies, Box<dyn std::error::Error>> {
+fn extract_dependencies_from_parsed_with_sql(parsed: &pg_query::ParseResult, original_sql: &str) -> Result<Dependencies, Box<dyn std::error::Error + Send + Sync>> {
     use crate::sql::parser::extract_dependencies_from_parse_result_with_sql;
     extract_dependencies_from_parse_result_with_sql(&parsed.protobuf, Some(original_sql))
 }
 
 /// Identify what kind of SQL object a statement creates, if any
-pub fn identify_sql_object(statement: &str) -> Result<Option<SqlObject>, Box<dyn std::error::Error>> {
+pub fn identify_sql_object(statement: &str) -> Result<Option<SqlObject>, Box<dyn std::error::Error + Send + Sync>> {
     // Use the new parse_sql_object function that parses only once
     match parse_sql_object(statement)? {
         Some(parsed_obj) => {
@@ -456,7 +456,7 @@ pub fn identify_sql_object(statement: &str) -> Result<Option<SqlObject>, Box<dyn
 }
 
 /// Extract trigger table from CREATE TRIGGER statement
-pub fn extract_trigger_table(statement: &str) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+pub fn extract_trigger_table(statement: &str) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     // Use the new parse_sql_object function
     match parse_sql_object(statement)? {
         Some(parsed_obj) => {
@@ -475,7 +475,7 @@ pub fn extract_trigger_table(statement: &str) -> Result<QualifiedIdent, Box<dyn 
 }
 
 /// Extract function signature from CREATE FUNCTION statement
-pub fn extract_function_signature(statement: &str) -> Result<String, Box<dyn std::error::Error>> {
+pub fn extract_function_signature(statement: &str) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     // Parse the DDL to extract the full function signature
     let parsed = pg_query::parse(statement)?;
     
@@ -556,7 +556,7 @@ fn normalize_ddl(ddl: &str) -> String {
 }
 
 /// Parse a COMMENT statement to extract target object and dependencies
-fn parse_comment_target(comment_stmt: &pg_query::protobuf::CommentStmt) -> Result<(QualifiedIdent, Dependencies), Box<dyn std::error::Error>> {
+fn parse_comment_target(comment_stmt: &pg_query::protobuf::CommentStmt) -> Result<(QualifiedIdent, Dependencies), Box<dyn std::error::Error + Send + Sync>> {
     use pg_query::protobuf::ObjectType as PgObjectType;
     
     let mut dependencies = Dependencies::default();
@@ -770,7 +770,7 @@ fn parse_comment_target(comment_stmt: &pg_query::protobuf::CommentStmt) -> Resul
 }
 
 /// Helper to extract column parts (schema, table, column) from a node list
-fn extract_column_parts_from_list(items: &[pg_query::protobuf::Node]) -> Result<(Option<String>, String, String), Box<dyn std::error::Error>> {
+fn extract_column_parts_from_list(items: &[pg_query::protobuf::Node]) -> Result<(Option<String>, String, String), Box<dyn std::error::Error + Send + Sync>> {
     if items.len() < 2 {
         return Err("Invalid column reference".into());
     }
@@ -800,7 +800,7 @@ fn format_function_signature(qualified_name: &QualifiedIdent, _args: &[pg_query:
 }
 
 /// Helper to format operator signature for unique identification
-fn format_operator_signature(qualified_name: &QualifiedIdent, args: &[pg_query::protobuf::Node]) -> Result<String, Box<dyn std::error::Error>> {
+fn format_operator_signature(qualified_name: &QualifiedIdent, args: &[pg_query::protobuf::Node]) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     // Operators have 1 or 2 type arguments
     let mut arg_types = Vec::new();
     
@@ -891,7 +891,7 @@ pub fn human_object_name(
 }
 
 /// Helper to extract string value from a node
-fn extract_string_from_node(node: &pg_query::protobuf::Node) -> Result<String, Box<dyn std::error::Error>> {
+fn extract_string_from_node(node: &pg_query::protobuf::Node) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     if let Some(node_type) = &node.node {
         if let pg_query::NodeEnum::String(string_node) = node_type {
             return Ok(string_node.sval.clone());
@@ -901,7 +901,7 @@ fn extract_string_from_node(node: &pg_query::protobuf::Node) -> Result<String, B
 }
 
 /// Helper to extract qualified name from a list of nodes
-fn extract_name_from_node_list(items: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error>> {
+fn extract_name_from_node_list(items: &[pg_query::protobuf::Node]) -> Result<QualifiedIdent, Box<dyn std::error::Error + Send + Sync>> {
     match items.len() {
         1 => {
             let name = extract_string_from_node(&items[0])?;
@@ -917,7 +917,7 @@ fn extract_name_from_node_list(items: &[pg_query::protobuf::Node]) -> Result<Qua
 }
 
 /// Parse a statement to check if it's a cron.schedule() or cron.unschedule() call
-fn parse_cron_call_from_statement(statement: &str) -> Result<Option<CronOperation>, Box<dyn std::error::Error>> {
+fn parse_cron_call_from_statement(statement: &str) -> Result<Option<CronOperation>, Box<dyn std::error::Error + Send + Sync>> {
     // Parse the statement to get the AST
     let parsed = pg_query::parse(statement)?;
     
@@ -957,7 +957,7 @@ fn parse_cron_call_from_statement(statement: &str) -> Result<Option<CronOperatio
 }
 
 /// Parse a cron function call and return the operation type
-fn parse_cron_function_call(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<CronOperation>, Box<dyn std::error::Error>> {
+fn parse_cron_function_call(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<CronOperation>, Box<dyn std::error::Error + Send + Sync>> {
     // Extract function name parts
     let parts: Vec<String> = func_call.funcname.iter()
         .filter_map(|node| {
@@ -1011,7 +1011,7 @@ fn parse_cron_function_call(func_call: &pg_query::protobuf::FuncCall) -> Result<
 }
 
 /// Extract arguments from cron.schedule function call
-fn extract_cron_schedule_args(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<(String, String)>, Box<dyn std::error::Error>> {
+fn extract_cron_schedule_args(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
     // cron.schedule expects 3 arguments: job_name, schedule, command
     if func_call.args.len() < 3 {
         return Ok(None);
@@ -1035,7 +1035,7 @@ fn extract_cron_schedule_args(func_call: &pg_query::protobuf::FuncCall) -> Resul
 }
 
 /// Extract job name from cron.unschedule function call (first argument)
-fn extract_cron_job_name(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<String>, Box<dyn std::error::Error>> {
+fn extract_cron_job_name(func_call: &pg_query::protobuf::FuncCall) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
     // The first argument should be the job name (a string constant)
     if let Some(first_arg) = func_call.args.first() {
         // Try to extract the string value from the argument
@@ -1074,7 +1074,7 @@ fn parse_cron_command_dependencies(command: &str) -> Dependencies {
         Ok(deps) => deps,
         Err(e) => {
             // If parsing fails, log a warning and return empty dependencies
-            eprintln!("Warning: Failed to parse cron command '{}': {}", command, e);
+            tracing::warn!("Failed to parse cron command '{}': {}", command, e);
             Dependencies {
                 relations: std::collections::HashSet::new(),
                 functions: std::collections::HashSet::new(),
@@ -1085,7 +1085,7 @@ fn parse_cron_command_dependencies(command: &str) -> Dependencies {
 }
 
 /// Extract operator-specific dependencies from a DefineStmt
-fn extract_operator_dependencies(define_stmt: &pg_query::protobuf::DefineStmt, dependencies: &mut Dependencies) -> Result<(), Box<dyn std::error::Error>> {
+fn extract_operator_dependencies(define_stmt: &pg_query::protobuf::DefineStmt, dependencies: &mut Dependencies) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Parse the definition list to extract operator properties
     for def_elem in &define_stmt.definition {
         if let Some(pg_query::NodeEnum::DefElem(elem)) = &def_elem.node {
