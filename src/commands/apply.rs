@@ -12,6 +12,7 @@ use crate::plpgsql_check::{check_modified_functions, check_soft_dependent_functi
 use crate::error::format_postgres_error_with_details;
 use tracing::{info, warn, debug, error};
 use tokio_postgres::GenericClient;
+use tokio_postgres::error::SqlState;
 
 #[cfg(feature = "cli")]
 use crate::style::Colorize;
@@ -29,6 +30,48 @@ pub struct ApplyResult {
     /// (Safe when there was nothing to do), as `pgmg plan` reports it.
     pub severity: Severity,
     pub severity_counts: SeverityCounts,
+}
+
+/// How many times the apply transaction runs before a lost deadlock fails the
+/// apply. Dropping an object takes its lock after its dependents', while a
+/// query reading through them takes the same locks in its own order, so an
+/// apply under live traffic can be picked as the deadlock victim through no
+/// fault of the plan.
+const APPLY_ATTEMPTS: u32 = 3;
+
+/// Pause before retrying, multiplied by the number of attempts made so far.
+const DEADLOCK_RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// A failed apply attempt. The message is what the apply reports; the SQLSTATE
+/// is that of the statement that failed, if one did, kept so a lost deadlock
+/// can be told apart from an error a retry would only repeat.
+#[derive(Debug)]
+struct ApplyFailure {
+    message: String,
+    sqlstate: Option<SqlState>,
+}
+
+impl ApplyFailure {
+    fn new(message: impl Into<String>, sqlstate: Option<SqlState>) -> Self {
+        Self { message: message.into(), sqlstate }
+    }
+}
+
+impl std::fmt::Display for ApplyFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ApplyFailure {}
+
+/// The SQLSTATE behind an error from the apply transaction, if PostgreSQL
+/// raised it.
+fn sqlstate_of(error: &(dyn std::error::Error + 'static)) -> Option<SqlState> {
+    if let Some(failure) = error.downcast_ref::<ApplyFailure>() {
+        return failure.sqlstate.clone();
+    }
+    error.downcast_ref::<tokio_postgres::Error>().and_then(|e| e.code().cloned())
 }
 
 pub async fn execute_apply(
@@ -366,14 +409,35 @@ async fn apply_planned_changes(
 
     // Step 3: Execute changes in either transaction or auto-commit mode
     if use_transaction {
-        let transaction = client.transaction().await?;
-        execute_all_changes(&transaction, apply_result, plan_result,
-                           migrations_dir, code_dir, config, test_mode,
-                           &pre_committed_enum_stmts).await?;
-        // Emit the schema-changed NOTIFY inside the transaction so it is delivered
-        // atomically on commit (and discarded if the commit below were to fail).
-        emit_apply_succeeded_if_changed(&transaction, apply_result, plan_result).await;
-        transaction.commit().await?;
+        // A lost deadlock rolled the whole transaction back, so the database is
+        // as the plan found it and the same plan can run again. The advisory
+        // lock is still held, and listeners hear of one apply however many
+        // attempts it takes.
+        let mut attempt = 1;
+        loop {
+            let error = match apply_in_transaction(client, apply_result, plan_result,
+                                                   migrations_dir, code_dir, config, test_mode,
+                                                   &pre_committed_enum_stmts).await {
+                Ok(()) => break,
+                Err(error) => error,
+            };
+            if attempt == APPLY_ATTEMPTS || sqlstate_of(&*error) != Some(SqlState::T_R_DEADLOCK_DETECTED) {
+                return Err(error);
+            }
+            warn!(
+                attempt,
+                max_attempts = APPLY_ATTEMPTS,
+                "Apply was rolled back as a deadlock victim; retrying"
+            );
+            // What the failed attempt recorded was rolled back with it.
+            *apply_result = ApplyResult {
+                severity: apply_result.severity,
+                severity_counts: apply_result.severity_counts,
+                ..Default::default()
+            };
+            tokio::time::sleep(DEADLOCK_RETRY_PAUSE * attempt).await;
+            attempt += 1;
+        }
         print_apply_success_message(apply_result, test_mode);
     } else {
         execute_all_changes(client, apply_result, plan_result,
@@ -384,6 +448,29 @@ async fn apply_planned_changes(
         print_apply_success_message(apply_result, test_mode);
     }
 
+    Ok(())
+}
+
+/// One attempt at the apply transaction: every planned change, then commit.
+/// An error leaves the transaction rolled back.
+async fn apply_in_transaction(
+    client: &mut tokio_postgres::Client,
+    apply_result: &mut ApplyResult,
+    plan_result: &PlanResult,
+    migrations_dir: &Option<PathBuf>,
+    code_dir: &Option<PathBuf>,
+    config: &PgmgConfig,
+    test_mode: bool,
+    pre_committed_enum_stmts: &HashSet<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let transaction = client.transaction().await?;
+    execute_all_changes(&transaction, apply_result, plan_result,
+                       migrations_dir, code_dir, config, test_mode,
+                       pre_committed_enum_stmts).await?;
+    // Emit the schema-changed NOTIFY inside the transaction so it is delivered
+    // atomically on commit (and discarded if the commit below were to fail).
+    emit_apply_succeeded_if_changed(&transaction, apply_result, plan_result).await;
+    transaction.commit().await?;
     Ok(())
 }
 
@@ -570,7 +657,7 @@ async fn execute_all_changes<C: GenericClient>(
                                         "Failed to pre-drop object"
                                     );
                                 }
-                                return Err("Pre-drop failed".into());
+                                return Err(ApplyFailure::new("Pre-drop failed", sqlstate_of(&*e)).into());
                             }
                         }
                     }
@@ -599,7 +686,7 @@ async fn execute_all_changes<C: GenericClient>(
                                         "Failed to delete object"
                                     );
                                 }
-                                return Err("Pre-drop failed".into());
+                                return Err(ApplyFailure::new("Pre-drop failed", sqlstate_of(&*e)).into());
                             }
                         }
                     }
@@ -612,6 +699,10 @@ async fn execute_all_changes<C: GenericClient>(
             }
         }
     }
+
+    // SQLSTATE of the statement that fails the apply, where the failure is
+    // recorded in one place and returned from another.
+    let mut failed_sqlstate: Option<SqlState> = None;
 
     // Step 3: Apply migrations first (they need to be applied in order)
     if !plan_result.new_migrations.is_empty() {
@@ -630,6 +721,7 @@ async fn execute_all_changes<C: GenericClient>(
                     }
                     Err(e) => {
                         // The error from apply_migration already contains detailed formatting
+                        failed_sqlstate = sqlstate_of(&*e);
                         apply_result.errors.push(e.to_string());
                         error!(migration = %migration_name, error = %e, "Failed migration");
                         break; // Stop processing migrations on first error
@@ -645,7 +737,7 @@ async fn execute_all_changes<C: GenericClient>(
         for err in &apply_result.errors {
             error!(error = %err, "Migration error");
         }
-        return Err("Migration failed".into());
+        return Err(ApplyFailure::new("Migration failed", failed_sqlstate).into());
     }
 
     // Track modified objects for plpgsql_check
@@ -748,6 +840,7 @@ async fn execute_all_changes<C: GenericClient>(
                         }
                     }
                     Err(e) => {
+                        failed_sqlstate = sqlstate_of(&*e);
                         let action = if is_update { "recreate" } else { "create" };
 
                         // Try to downcast to tokio_postgres::Error for detailed formatting
@@ -778,7 +871,7 @@ async fn execute_all_changes<C: GenericClient>(
         for err in &apply_result.errors {
             error!(error = %err, "Apply error");
         }
-        return Err("Apply operation failed".into());
+        return Err(ApplyFailure::new("Apply operation failed", failed_sqlstate).into());
     }
     
     // Step 4.4: Re-validate SQL-language routines that were left in place
@@ -804,7 +897,7 @@ async fn execute_all_changes<C: GenericClient>(
             );
             error!(error = %detailed_error, "Routine validation failed");
             apply_result.errors.push(detailed_error);
-            return Err("Apply operation failed".into());
+            return Err(ApplyFailure::new("Apply operation failed", e.code().cloned()).into());
         }
         debug!(routine = %format_object_name(object), "Re-validated routine left in place");
     }
@@ -963,7 +1056,7 @@ async fn apply_migration<C: GenericClient>(
                         &statement.sql,
                         &e
                     );
-                    return Err(detailed_error.into());
+                    return Err(ApplyFailure::new(detailed_error, e.code().cloned()).into());
                 }
             }
         }
