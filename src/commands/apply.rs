@@ -351,6 +351,12 @@ async fn execute_apply_internal(
         &mut apply_result,
     ).await {
         emit_apply_failed(client, &plan_result, &apply_result, &e).await;
+        // A template apply logs nothing, and the error may only name the
+        // phase that failed ("Pre-drop failed"): what failed, and why, is in
+        // the recorded errors.
+        if target.is_template() && !apply_result.errors.is_empty() {
+            return Err(format!("{e}\n{}", apply_result.errors.join("\n")).into());
+        }
         return Err(e);
     }
 
@@ -457,7 +463,7 @@ async fn apply_planned_changes(
         }
         print_apply_success_message(apply_result, target);
     } else {
-        execute_all_changes(client, apply_result, plan_result,
+        execute_all_changes(client, false, apply_result, plan_result,
                            migrations_dir, code_dir, config, target,
                            &pre_committed_enum_stmts).await?;
         // Auto-commit mode: changes are already committed, so emit immediately.
@@ -481,7 +487,7 @@ async fn apply_in_transaction(
     pre_committed_enum_stmts: &HashSet<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let transaction = client.transaction().await?;
-    execute_all_changes(&transaction, apply_result, plan_result,
+    execute_all_changes(&transaction, true, apply_result, plan_result,
                        migrations_dir, code_dir, config, target,
                        pre_committed_enum_stmts).await?;
     // Emit the schema-changed NOTIFY inside the transaction so it is delivered
@@ -609,6 +615,7 @@ fn routines_to_revalidate<'a>(
 // Helper function to execute all changes using GenericClient (works with both Transaction and Client)
 async fn execute_all_changes<C: GenericClient>(
     client: &C,
+    in_transaction: bool,
     apply_result: &mut ApplyResult,
     plan_result: &PlanResult,
     migrations_dir: &Option<PathBuf>,
@@ -680,7 +687,7 @@ async fn execute_all_changes<C: GenericClient>(
                     }
                     ChangeOperation::DeleteObject { object_type, object_name, .. } => {
                         // Permanent deletion
-                        match apply_delete_object(client, object_type, object_name).await {
+                        match apply_delete_object(client, in_transaction, object_type, object_name).await {
                             Ok(_) => {
                                 pre_dropped_objects.insert(format!("{:?}:{}", object_type, object_name));
                                 apply_result.objects_deleted.push(object_name.clone());
@@ -1233,8 +1240,31 @@ async fn apply_drop_for_update<C: GenericClient>(
     Ok(())
 }
 
+/// Run a statement whose failure leaves nothing to undo and is not the
+/// apply's failure: the inner result is the statement's own. In a transaction
+/// it runs under a savepoint, so that failing does not abort the transaction;
+/// outside one there is nothing to abort, and SAVEPOINT itself is an error.
+async fn execute_tolerating_failure<C: GenericClient>(
+    client: &C,
+    in_transaction: bool,
+    statement: &str,
+) -> Result<Result<u64, tokio_postgres::Error>, tokio_postgres::Error> {
+    if !in_transaction {
+        return Ok(client.execute(statement, &[]).await);
+    }
+    client.execute("SAVEPOINT tolerated_statement", &[]).await?;
+    let result = client.execute(statement, &[]).await;
+    let close = match result {
+        Ok(_) => "RELEASE SAVEPOINT tolerated_statement",
+        Err(_) => "ROLLBACK TO SAVEPOINT tolerated_statement",
+    };
+    client.execute(close, &[]).await?;
+    Ok(result)
+}
+
 async fn apply_delete_object<C: GenericClient>(
     client: &C,
+    in_transaction: bool,
     object_type: &ObjectType,
     object_name: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -1245,22 +1275,10 @@ async fn apply_delete_object<C: GenericClient>(
     if object_type == &ObjectType::Comment {
         let comment_null_statement = generate_comment_null_statement(object_name)?;
         
-        // Create a savepoint before attempting the comment deletion
-        client.execute("SAVEPOINT comment_deletion", &[]).await?;
-        
-        // Try to execute the comment deletion
-        match client.execute(&comment_null_statement, &[]).await {
-            Ok(_) => {
-                // Comment successfully deleted, release the savepoint
-                client.execute("RELEASE SAVEPOINT comment_deletion", &[]).await?;
-            }
-            Err(_) => {
-                // Any error in comment deletion - just rollback the savepoint
-                // The comment is either already gone or can't be deleted
-                client.execute("ROLLBACK TO SAVEPOINT comment_deletion", &[]).await?;
-            }
-        }
-        
+        // Any error is tolerated: the comment is either already gone or
+        // can't be deleted
+        let _ = execute_tolerating_failure(client, in_transaction, &comment_null_statement).await?;
+
         // Always remove from state tracking, regardless of whether the SQL succeeded
         // This ensures we don't try to delete non-existent comments repeatedly
         remove_object_from_state(client, object_type, &qualified_name, trigger_table.as_ref()).await?;
@@ -1327,19 +1345,12 @@ async fn apply_delete_object<C: GenericClient>(
         // under another role). Either way there is nothing pgmg can drop, so treat
         // it like a comment: tolerate the failure and forget the object.
         let drop_statement = generate_drop_statement(object_type, &qualified_name);
-        client.execute("SAVEPOINT cron_unschedule", &[]).await?;
-        match client.execute(&drop_statement, &[]).await {
-            Ok(_) => {
-                client.execute("RELEASE SAVEPOINT cron_unschedule", &[]).await?;
-            }
-            Err(e) => {
-                client.execute("ROLLBACK TO SAVEPOINT cron_unschedule", &[]).await?;
-                warn!(
-                    job = %qualified_name.name,
-                    error = %e,
-                    "cron.unschedule failed; removing the job from pgmg state anyway"
-                );
-            }
+        if let Err(e) = execute_tolerating_failure(client, in_transaction, &drop_statement).await? {
+            warn!(
+                job = %qualified_name.name,
+                error = %e,
+                "cron.unschedule failed; removing the job from pgmg state anyway"
+            );
         }
     } else {
         // Drop the object

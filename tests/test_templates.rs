@@ -269,3 +269,53 @@ async fn abandoned_clones_are_swept_and_live_ones_are_not() -> TestResult {
     live.cleanup().await?;
     Ok(())
 }
+
+/// A template apply runs without a transaction, where SAVEPOINT is an error;
+/// a deleted comment and a deleted cron job are both dropped tolerantly.
+#[tokio::test]
+async fn deleted_comments_and_cron_jobs_derive_from_the_previous_template() -> TestResult {
+    let mut fixture = Fixture::new().await?;
+    let prelude = fixture.env.temp_dir.path().join("prelude.sql");
+    std::fs::write(&prelude, "
+        create schema cron;
+        create table cron.job (jobname text primary key);
+        create function cron.schedule(text, text, text) returns bigint language sql
+            as 'insert into cron.job values ($1) on conflict do nothing; select 1::bigint';
+        create function cron.unschedule(text) returns boolean language sql
+            as 'delete from cron.job where jobname = $1; select true';
+    ")?;
+    fixture.config.template = Some(TemplateSection { prelude: Some(prelude), ..Default::default() });
+
+    fixture.env.write_sql_file("widget_count.sql", "
+        create function widget_count() returns bigint language sql as 'select count(*) from widget';
+        comment on function widget_count() is 'How many widgets there are';
+    ").await?;
+    fixture.env.write_sql_file("count_job.sql", "select cron.schedule('count_job', '* * * * *', 'select widget_count()');").await?;
+    let original = fixture.ensure(SCHEMA_PROFILE).await?;
+    assert_eq!(original.outcome(), &TemplateOutcome::Built);
+
+    fixture.env.write_sql_file("widget_count.sql", "create function widget_count() returns bigint language sql as 'select count(*) from widget';").await?;
+    fixture.env.delete_sql_file("count_job.sql").await?;
+    let derived = fixture.ensure(SCHEMA_PROFILE).await?;
+    assert_eq!(derived.outcome(), &TemplateOutcome::Derived { parent: original.name().to_string() });
+
+    let clone = derived.clone_db().await?;
+    assert_eq!(scalar::<Option<String>>(&clone, "select obj_description('widget_count()'::regprocedure)").await?, None);
+    assert_eq!(scalar::<i64>(&clone, "select count(*) from cron.job").await?, 0);
+    clone.cleanup().await?;
+    Ok(())
+}
+
+/// Nothing is logged while a template is built, so the error itself has to
+/// say what failed.
+#[tokio::test]
+async fn a_failed_derive_reports_the_database_error() -> TestResult {
+    let fixture = Fixture::new().await?;
+    fixture.ensure(SCHEMA_PROFILE).await?;
+
+    fixture.env.write_migration("002_gadget", "create table gadget (id no_such_type);").await?;
+    let error = fixture.ensure(SCHEMA_PROFILE).await.err().expect("the migration cannot apply").to_string();
+    assert!(error.contains("up to date: Migration failed"), "{error}");
+    assert!(error.contains("002_gadget") && error.contains("no_such_type"), "{error}");
+    Ok(())
+}
