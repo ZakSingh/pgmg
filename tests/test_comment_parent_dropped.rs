@@ -1,38 +1,17 @@
+mod common;
+
+use common::TestEnvironment;
 use pgmg::{apply_migrations_with_options, PgmgConfig};
-use tokio_postgres::NoTls;
 
 /// Test that comments are properly handled when their parent objects were already dropped in Phase 1
 /// This tests the exact scenario from the error log where a view is dropped for update, 
 /// then a comment on a column that wasn't in the update tries to be deleted
 #[tokio::test]
 async fn test_comment_deletion_with_parent_dropped_in_phase1() {
-    // Skip if no database URL is provided
-    let db_url = match std::env::var("DATABASE_URL") {
-        Ok(url) => url,
-        Err(_) => {
-            eprintln!("Skipping test: DATABASE_URL not set");
-            return;
-        }
-    };
+    let env = TestEnvironment::new().await.unwrap();
+    let code_dir = env.sql_dir.clone();
 
-    // Create a temporary test directory
-    let test_dir = tempfile::tempdir().unwrap();
-    let code_dir = test_dir.path().join("code");
-    std::fs::create_dir(&code_dir).unwrap();
-
-    // Connect to database and create test schema
-    let (client, connection) = tokio_postgres::connect(&db_url, NoTls).await.unwrap();
-    
-    // Spawn connection
-    tokio::spawn(async move {
-        if let Err(e) = connection.await {
-            eprintln!("connection error: {}", e);
-        }
-    });
-
-    // Clean up any existing test schema
-    let _ = client.execute("DROP SCHEMA IF EXISTS test_phase1 CASCADE", &[]).await;
-    client.execute("CREATE SCHEMA test_phase1", &[]).await.unwrap();
+    env.client.execute("CREATE SCHEMA test_phase1", &[]).await.unwrap();
 
     // Create initial view with comments
     let initial_sql = r#"
@@ -72,7 +51,7 @@ COMMENT ON COLUMN test_phase1.product_details.updated_at IS 'Last update timesta
 
     // Configure pgmg
     let mut config = PgmgConfig::default();
-    config.connection_string = Some(db_url.clone());
+    config.connection_string = Some(env.connection_string.clone());
     config.code_dir = Some(code_dir.clone());
     config.development_mode = Some(false);
     config.check_plpgsql = Some(false);
@@ -125,9 +104,6 @@ COMMENT ON COLUMN test_phase1.product_details.updated_at IS 'Last update timesta
     
     // Verify the view was updated
     assert!(result.objects_updated.contains(&"test_phase1.product_details".to_string()));
-
-    // Clean up
-    let _ = client.execute("DROP SCHEMA IF EXISTS test_phase1 CASCADE", &[]).await;
 }
 
 /// Test unit function for extract_parent_from_comment_identifier

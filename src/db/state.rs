@@ -25,7 +25,8 @@ const DEPENDENCY_ANALYSIS_KEY: &str = "dependency_analysis";
 /// Bumped when the dependency analysis starts finding dependencies it used to
 /// miss, so that the rows of objects applied before the change are recorded
 /// again. 2: calls made by a plpgsql statement that ends in one, CALL, MERGE.
-const DEPENDENCY_ANALYSIS_VERSION: &str = "2";
+/// 3: calls nested in CTEs, UNION arms, arrays and other expressions.
+const DEPENDENCY_ANALYSIS_VERSION: &str = "3";
 
 pub struct StateManager<'a> {
     client: &'a Client,
