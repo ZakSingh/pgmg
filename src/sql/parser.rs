@@ -2119,6 +2119,27 @@ create type api.order_shipment as (
     }
 
     #[test]
+    fn test_calls_nested_below_the_top_level() {
+        let expected = QualifiedIdent::new(Some("core".to_string()), "f".to_string());
+        for sql in [
+            "with c as (select (core.f(1)).x) select * from c",
+            "select 1 union all select (core.f(1)).x",
+            "select * from (select (core.f(1)).x) q",
+            "select 1 from a join b on (core.f(1)).x = b.x",
+            "select array[core.f(1)]",
+            "select core.f(1) collate \"C\"",
+            "select core.g(a => core.f(1))",
+            "select count(*) filter (where core.f(1)) from t",
+            "select array_agg(x order by core.f(1)) from t",
+            "select sum(x) over (partition by core.f(1)) from t",
+            "select 1 limit core.f(1)",
+        ] {
+            let functions = analyze_statement(sql).unwrap().functions;
+            assert!(functions.contains(&expected), "{sql}: {functions:?}");
+        }
+    }
+
+    #[test]
     fn test_parenthesized_call_field_access_in_plpgsql() {
         // Reproduces the reported bug: a PL/pgSQL function that references a
         // managed function via (schema.fn(...)).field. The reference must be

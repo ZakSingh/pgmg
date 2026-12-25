@@ -1647,7 +1647,7 @@ dependencies = [
 [[package]]
 name = "pg_query"
 version = "6.1.0"
-source = "git+https://github.com/ZakSingh/pg_query.git?branch=fix-typecast-node-traversal#f1624a88bcf260416b25badb8dc6e3dfb0680f78"
+source = "git+https://github.com/ZakSingh/pg_query.git?branch=fix-typecast-node-traversal#9761232880ee3e47cb3c3bfe4b79c86ddbc06a85"
 dependencies = [
  "bindgen 0.66.1",
  "cc",
